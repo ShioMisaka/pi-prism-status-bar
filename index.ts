@@ -23,7 +23,7 @@ export const DEFAULTS: Config = {
 	tps: { enabled: true, sparkline: 12, gauge: 11 },
 };
 
-const RANGES: Record<string, readonly [number, number]> = {
+const RANGES = {
 	"context.warn": [0, 100],
 	"context.danger": [0, 100],
 	"context.barWidth": [3, 20],
@@ -32,8 +32,9 @@ const RANGES: Record<string, readonly [number, number]> = {
 	"tools.maxGroups": [1, 10],
 	"tps.sparkline": [4, 24],
 	"tps.gauge": [5, 20],
-};
+} satisfies Record<string, readonly [number, number]>;
 
+/** The eight numeric setting paths; a typo at a `num()` call site is a compile error. */
 type NumPath = keyof typeof RANGES;
 
 type Warnings = string[];
