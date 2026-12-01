@@ -1,5 +1,6 @@
-import type { Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
 import { foregroundAnsi, mixColors, parseColor, truncateToWidth, visibleWidth, type Color } from "@earendil-works/pi-tui";
+import { basename } from "node:path";
 
 // pi-prism-status-bar — three-row status bar with a ten-tier tps meter for the pi coding agent.
 // Pure functions are exported for `node --test`; the default export wires them into pi.
@@ -543,4 +544,118 @@ export function sessionStats(entries: readonly EntryLike[], timestamp: string | 
 	}
 	const ms = timestamp ? Date.parse(timestamp) : Number.NaN;
 	return { startMs: Number.isFinite(ms) && ms <= now + 60_000 ? ms : null, toolCalls, tokens, cacheHit };
+}
+
+// ── Rows 1 and 3 ─────────────────────────────────────────────────────────────
+
+const SPIN = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const;
+
+export interface RunState {
+	status: "idle" | "running" | "done" | "cancelled" | "failed";
+	startMs: number;
+	endMs: number;
+	turns: number;
+}
+
+export function newRun(): RunState {
+	return { status: "idle", startMs: 0, endMs: 0, turns: 0 };
+}
+
+/** Everything row 3 needs from the sampler for one render. */
+export interface TpsView {
+	live: number | null;
+	spark: readonly number[];
+	avg: number;
+	mu: number;
+	p95: number;
+	peak: number;
+}
+
+/** `󰆼 █░░░░░░░░░ 13.8%` → `󰆼 ██░░░ 14%` → `󰆼 14%`. */
+function ctxSeg(pct: number | null, cfg: Config, theme: Theme): Seg {
+	const icon = ICONS[cfg.icons].ctx;
+	const prefix = icon ? `${safeFg(theme, "muted", icon)} ` : "";
+	if (pct === null) return seg(`${prefix}${theme.fg("dim", `${"─".repeat(cfg.context.barWidth)} ?`)}`, 90);
+	const token: ThemeColor = pct >= cfg.context.danger ? "error" : pct >= cfg.context.warn ? "warning" : "accent";
+	const colored = prefix + safeFg(theme, token, "");
+	const min = seg(`${colored}${safeFg(theme, token, `${Math.round(pct)}%`)}`, 30);
+	const mid = seg(`${colored}${safeFg(theme, token, bar(pct / 100, 5, cfg.icons))} ${safeFg(theme, token, `${Math.round(pct)}%`)}`, 50, { fallback: () => min });
+	return seg(`${colored}${safeFg(theme, token, bar(pct / 100, cfg.context.barWidth, cfg.icons))} ${safeFg(theme, token, `${pct.toFixed(1)}%`)}`, 90, { fallback: () => mid });
+}
+
+/** Identity: model (+thinking level), context bar, directory, git branch. */
+export function row1(
+	d: { model: string; thinking: ReturnType<ExtensionAPI["getThinkingLevel"]> | undefined; pct: number | null; cwd: string; home: string; branch: string | null },
+	cfg: Config,
+	theme: Theme,
+): Seg[] {
+	const icons = ICONS[cfg.icons];
+	const out: Seg[] = [];
+	const level = d.thinking ? theme.getThinkingBorderColor(d.thinking)(`(${d.thinking})`) : "";
+	const modelIcon = icons.model ? `${theme.fg("muted", icons.model)} ` : "";
+	out.push(seg(`${modelIcon}${theme.bold(theme.fg("text", d.model))}${level}`, 100, { sticky: true }));
+	out.push(ctxSeg(d.pct, cfg, theme));
+	const name = d.cwd === d.home ? "~" : basename(d.cwd);
+	out.push(seg(icons.dir ? `${safeFg(theme, "mdLink", icons.dir)} ${safeFg(theme, "mdLink", name)}` : safeFg(theme, "mdLink", name), 70));
+	if (d.branch) {
+		const detached = d.branch === "detached";
+		out.push(seg(` ${safeFg(theme, detached ? "warning" : "bashMode", detached ? "⚠ detached" : d.branch)}`, 60));
+	}
+	return out;
+}
+
+/** Tools: a single segment that folds to `N tools` and then hides. */
+export function row2(t: ToolState, cfg: Config, theme: Theme, now: number): Seg[] {
+	const s = toolSeg(t, cfg.tools.maxGroups, ICONS[cfg.icons], theme, now);
+	return s ? [s] : [];
+}
+
+/** TPS segment: live `⠹ ▕███···▏ 47 tps`, or sparkline + avg · μ · p95 with the drop chain from the spec. */
+export function tpsSeg(v: TpsView | null, cfg: Config, theme: Theme, spin: number): Seg | undefined {
+	if (!v) return undefined;
+	const unit = theme.fg("dim", "tps");
+	if (v.live !== null) {
+		const s = theme.fg("accent", SPIN[spin % SPIN.length]!);
+		const num = `${tpsNum(v.live, theme)} ${unit}`;
+		return seg(`${s} ${gauge(v.live, cfg.tps.gauge, v.peak, theme)} ${num}`, 46, { fallback: () => seg(`${s} ${num}`, 54) });
+	}
+	if (v.avg <= 0 && v.mu <= 0) return undefined;
+	const sep = theme.fg("dim", " · ");
+	const plainTps = `${tpsNum(v.avg, theme)} ${unit}`;
+	const mid = `${plainTps}${sep}${theme.fg("dim", "μ ")}${tpsNum(v.mu, theme)}${sep}${theme.fg("dim", "p95 ")}${tpsNum(v.p95, theme)}`;
+	return seg(`${sparkline(v.spark, cfg.tps.sparkline, theme)} ${mid}`, 46, {
+		fallback: () => seg(mid, 54, { fallback: () => seg(plainTps, 90) }),
+	});
+}
+
+/** Runtime: status + elapsed, cache hit, turns, session duration, session tools, session tokens, tps. */
+export function row3(
+	d: { run: RunState; cacheHit: number | null; sess: SessStats | null; tps: TpsView | null },
+	cfg: Config,
+	theme: Theme,
+	now: number,
+	spin: number,
+): Seg[] {
+	const icons = ICONS[cfg.icons];
+	const out: Seg[] = [];
+	let head = icons.run ? theme.fg("accent", icons.run) : "";
+	const r = d.run;
+	if (r.status !== "idle") {
+		const mark = r.status === "running" ? theme.fg("warning", "◐") : r.status === "done" ? theme.fg("success", "✓") : theme.fg("error", "✗");
+		head += `${head ? "  " : ""}${mark} ${theme.fg("text", fmtDuration((r.status === "running" ? now : r.endMs) - r.startMs))}`;
+	}
+	if (head) out.push(seg(head, 100, { sticky: true }));
+	if (d.cacheHit !== null) {
+		const pct = Math.round(d.cacheHit);
+		const token: ThemeColor = pct >= cfg.cache.good ? "success" : pct >= cfg.cache.ok ? "warning" : "error";
+		out.push(seg(`${theme.fg("muted", "cache ")}${safeFg(theme, token, `${pct}%`)}`, 50));
+	}
+	if (r.turns > 0) out.push(seg(`${theme.fg("muted", "turns ")}${theme.fg("text", String(r.turns))}`, 40));
+	const s = d.sess;
+	if (s?.startMs != null) out.push(seg(theme.fg("dim", `${icons.up ? `${icons.up} ` : ""}${fmtDuration(now - s.startMs)}`), 30));
+	if (s && s.toolCalls > 0) out.push(seg(`${theme.fg("accent", icons.toolCount)} ${theme.fg("text", String(s.toolCalls))}`, 20));
+	if (s && s.tokens > 0) out.push(seg(theme.fg("success", `${icons.tok ? `${icons.tok} ` : ""}${fmtTokens(s.tokens)}`), 10));
+	const t = tpsSeg(d.tps, cfg, theme, spin);
+	if (t) out.push(t);
+	return out;
 }

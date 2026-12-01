@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Theme } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
-import type { Seg } from "./index.ts";
-import { DEFAULTS, ICONS, TIERS, bar, fit, fmtDuration, fmtTps, fmtTokens, gauge, gradient, loadConfig, newToolState, paintTps, PRISM_VERSION, safeFg, seg, sessionStats, sparkline, Tps, toolSeg, tokEst, tpsNum, tierAnsi, tierOf } from "./index.ts";
+import type { RunState, Seg, SessStats, TpsView } from "./index.ts";
+import { DEFAULTS, ICONS, TIERS, bar, fit, fmtDuration, fmtTps, fmtTokens, gauge, gradient, loadConfig, newRun, newToolState, paintTps, PRISM_VERSION, renderRows, row1, row2, row3, ROW_SEPS, safeFg, seg, sessionStats, sparkline, Tps, toolSeg, tokEst, tpsNum, tierAnsi, tierOf } from "./index.ts";
 
 /** Structural stand-in for pi's Theme: colors by 256-index, throws on unknown tokens like the real one. */
 function mockTheme(ap: "dark" | "light" = "dark", mode: "truecolor" | "256color" = "truecolor"): Theme {
@@ -424,4 +424,91 @@ test("sessionStats: garbage usage is ignored (zero prompt → null cache hit); i
 	assert.equal(sessionStats([], "nope", 1000).startMs, null);
 	assert.equal(sessionStats([], new Date(5000).toISOString(), 1000).startMs, 5000);
 	assert.equal(sessionStats([], new Date(100_000).toISOString(), 1000).startMs, null);
+});
+
+const row1In = {
+	model: "GLM-5.4",
+	thinking: "high" as ReturnType<ExtensionAPI["getThinkingLevel"]>,
+	pct: 13.8,
+	cwd: "/home/me/.pi",
+	home: "/home/me",
+	branch: "main",
+};
+const plain = (s: string) => stripTerminalSequences(s);
+const w1 = (...s: Seg[]) => s.reduce((a, x) => a + x.w, 0) + (s.length - 1); // sep " "
+const w3 = (...s: Seg[]) => s.reduce((a, x) => a + x.w, 0) + 3 * (s.length - 1); // sep " · "
+
+test("row1: full render, unknown context, home dir, detached HEAD, no thinking", () => {
+	const r = row1(row1In, DEFAULTS, T);
+	assert.equal(plain(fit(r, 999, " ")), "\uF221 GLM-5.4(high) 󰆼 █░░░░░░░░░ 13.8% 󰉋 .pi  main");
+	assert.equal(plain(fit(row1({ ...row1In, pct: null }, DEFAULTS, T), 999, " ")), "\uF221 GLM-5.4(high) 󰆼 ────────── ? 󰉋 .pi  main");
+	assert.equal(plain(fit(row1({ ...row1In, pct: 91.2, cwd: "/home/me", branch: "detached" }, DEFAULTS, T), 999, " ")), "\uF221 GLM-5.4(high) 󰆼 █████████░ 91.2% 󰉋 ~  ⚠ detached");
+	assert.equal(plain(fit(row1({ ...row1In, thinking: undefined, branch: null }, DEFAULTS, T), 999, " ")), "\uF221 GLM-5.4 󰆼 █░░░░░░░░░ 13.8% 󰉋 .pi");
+	assert.equal(plain(fit(row1(row1In, { ...DEFAULTS, icons: "ascii" }, T), 999, " ")), "GLM-5.4(high) ctx #--------- 13.8% .pi  main");
+});
+
+test("row1: context colors follow thresholds; thinking level uses the theme's own colorizer", () => {
+	const warn = fit(row1({ ...row1In, pct: 60 }, DEFAULTS, T), 999, " ");
+	assert.ok(warn.includes("\x1b[38;5;3m██████░░░░\x1b[0m \x1b[38;5;3m60.0%\x1b[0m"));
+	assert.ok(row1({ ...row1In, pct: 85 }, DEFAULTS, T)[1]!.text.includes("\x1b[38;5;1m█████████░\x1b[0m"));
+	assert.ok(row1(row1In, DEFAULTS, T)[0]!.text.includes("\x1b[38;5;13m(high)\x1b[0m"));
+});
+
+test("row1: degrades branch → directory → 5-cell bar → percent only → model", () => {
+	const r = row1(row1In, DEFAULTS, T);
+	const [model, ctx, dir, branch] = r as [Seg, Seg, Seg, Seg];
+	const mid = ctx.fallback!()!;
+	const min = mid.fallback!()!;
+	const at = (width: number) => plain(fit(r, width, " "));
+	assert.equal(at(w1(model, ctx, dir, branch)), "\uF221 GLM-5.4(high) 󰆼 █░░░░░░░░░ 13.8% 󰉋 .pi  main");
+	assert.equal(at(w1(model, ctx, dir, branch) - 1), "\uF221 GLM-5.4(high) 󰆼 █░░░░░░░░░ 13.8% 󰉋 .pi");
+	assert.equal(at(w1(model, ctx, dir) - 1), "\uF221 GLM-5.4(high) 󰆼 █░░░░░░░░░ 13.8%");
+	assert.equal(at(w1(model, mid)), "\uF221 GLM-5.4(high) 󰆼 █░░░░ 14%");
+	assert.equal(at(w1(model, min)), "\uF221 GLM-5.4(high) 󰆼 14%");
+	assert.equal(at(w1(model)), "\uF221 GLM-5.4(high)");
+	assert.ok(at(w1(model) - 1).endsWith("…"));
+});
+
+test("row2: wraps toolSeg; empty when no tools", () => {
+	assert.deepEqual(row2(newToolState(), DEFAULTS, T, 0), []);
+	assert.equal(plain(fit(row2(toolFixture(), DEFAULTS, T, 0), 999, " · ")), "󱁤  ✓ bash ×2 · ✓ web-search-prime_web_search_prime ×1 · ✗ bash ×1");
+});
+
+const run3: RunState = { status: "done", startMs: 0, endMs: 204_000, turns: 13 };
+const sess3: SessStats = { startMs: 1_000_000 - 2 * 3_600_000 - 32 * 60_000, toolCalls: 84, tokens: 3_900_000, cacheHit: 98 };
+const tps3: TpsView = { live: null, spark: [40, 42, 45], avg: 96, mu: 94, p95: 115, peak: 96 };
+
+test("row3: full render and the spec's drop order", () => {
+	const r = row3({ run: run3, cacheHit: 98, sess: sess3, tps: tps3 }, DEFAULTS, T, 1_000_000, 0);
+	const [head, cache, turns, up, toolCount, tok, tps] = r as [Seg, Seg, Seg, Seg, Seg, Seg, Seg];
+	const tpsMid = tps.fallback!()!;
+	const at = (width: number) => plain(fit(r, width, " · "));
+	const HEAD = "󰐰  ✓ 3m 24s";
+	const SPARK = "·········▁▄█";
+	assert.equal(at(w3(head, cache, turns, up, toolCount, tok, tps)), `${HEAD} · cache 98% · turns 13 · 󰥔 2h 32m · 󱁤 84 · 󰊄 3.9M · ${SPARK} 96 tps · μ 94 · p95 115`);
+	assert.equal(at(w3(head, cache, turns, up, toolCount, tps)), `${HEAD} · cache 98% · turns 13 · 󰥔 2h 32m · 󱁤 84 · ${SPARK} 96 tps · μ 94 · p95 115`);
+	assert.equal(at(w3(head, cache, turns, up, tps)), `${HEAD} · cache 98% · turns 13 · 󰥔 2h 32m · ${SPARK} 96 tps · μ 94 · p95 115`);
+	assert.equal(at(w3(head, cache, turns, tps)), `${HEAD} · cache 98% · turns 13 · ${SPARK} 96 tps · μ 94 · p95 115`);
+	assert.equal(at(w3(head, cache, tps)), `${HEAD} · cache 98% · ${SPARK} 96 tps · μ 94 · p95 115`);
+	assert.equal(at(w3(head, cache, tpsMid)), `${HEAD} · cache 98% · 96 tps · μ 94 · p95 115`);
+	assert.equal(at(w3(head, tpsMid)), `${HEAD} · 96 tps · μ 94 · p95 115`);
+	assert.equal(at(w3(head, tpsMid) - 1), `${HEAD} · 96 tps`);
+	assert.equal(at(w3(head)), HEAD);
+	assert.ok(at(w3(head) - 1).endsWith("…"));
+});
+
+test("row3: idle shows only the row icon; live tps shows spinner + gauge; tps null → no tps segment; ascii", () => {
+	assert.deepEqual(row3({ run: newRun(), cacheHit: null, sess: null, tps: null }, DEFAULTS, T, 0, 0).map((s) => plain(s.text)), ["󰐰"]);
+	const live = row3({ run: { ...newRun(), status: "running", startMs: 0 }, cacheHit: null, sess: null, tps: { live: 20, spark: [], avg: 0, mu: 0, p95: 0, peak: 0 } }, DEFAULTS, T, 0, 3);
+	assert.equal(plain(live[1]!.text), "⠸ ▕█████▌·····▏ 20 tps");
+	assert.equal(plain(live[1]!.fallback!()!.text), "⠸ 20 tps");
+	const noSamples = row3({ run: newRun(), cacheHit: null, sess: null, tps: { live: null, spark: [], avg: 0, mu: 0, p95: 0, peak: 0 } }, DEFAULTS, T, 0, 0);
+	assert.equal(noSamples.length, 1);
+	const ascii = row3({ run: { ...run3, turns: 1 }, cacheHit: 98, sess: { ...sess3, startMs: 0 }, tps: null }, { ...DEFAULTS, icons: "ascii" }, T, 0, 0);
+	assert.equal(plain(fit(ascii, 999, " · ")), "✓ 3m 24s · cache 98% · turns 1 · up 0.0s · tools 84 · tok 3.9M");
+});
+
+test("renderRows: drops empty lines", () => {
+	assert.deepEqual(renderRows([[seg("a", 1)], [], [seg("b", 1)]], 10), ["a", "b"]);
+	assert.deepEqual(renderRows([[], [], []], 10, ROW_SEPS), []);
 });
