@@ -1,4 +1,5 @@
 import type { Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
+import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 
 // pi-prism-status-bar — three-row status bar with a ten-tier tps meter for the pi coding agent.
 // Pure functions are exported for `node --test`; the default export wires them into pi.
@@ -149,4 +150,56 @@ export function safeFg(theme: Theme, token: ThemeColor, text: string): string {
 	} catch {
 		return theme.fg("muted", text);
 	}
+}
+
+// ── Segment model ────────────────────────────────────────────────────────────
+
+/** One visible element of a row. `fallback` yields a shorter form; `sticky` is never dropped. */
+export interface Seg {
+	text: string;
+	w: number;
+	pri: number;
+	sticky?: boolean;
+	fallback?: () => Seg | undefined;
+}
+
+export function seg(text: string, pri: number, opts: Omit<Seg, "text" | "w" | "pri"> = {}): Seg {
+	return { text, w: visibleWidth(text), pri, ...opts };
+}
+
+/**
+ * Joins segments with `sep`, dropping or shortening the lowest-priority non-sticky segment until the
+ * line fits `width`. Ties drop the rightmost. Only sticky segments left → truncate.
+ */
+export function fit(segs: readonly Seg[], width: number, sep: string): string {
+	const sepW = visibleWidth(sep);
+	const total = (list: Seg[]) => (list.length === 0 ? 0 : list.reduce((a, s) => a + s.w, 0) + sepW * (list.length - 1));
+	const list = [...segs];
+	for (let guard = 0; guard < 64 && list.length > 0 && total(list) > width; guard++) {
+		let idx = -1;
+		for (let i = 0; i < list.length; i++) {
+			const s = list[i]!;
+			if (s.sticky) continue;
+			if (idx < 0 || s.pri <= list[idx]!.pri) idx = i;
+		}
+		if (idx < 0) break;
+		const next = list[idx]!.fallback?.();
+		if (next) list[idx] = next;
+		else list.splice(idx, 1);
+	}
+	const line = list.map((s) => s.text).join(sep);
+	return visibleWidth(line) <= width ? line : truncateToWidth(line, width, "…");
+}
+
+/** Separators for rows 1–3. */
+export const ROW_SEPS: readonly string[] = [" ", " · ", " · "];
+
+/** Fits each row and drops empty lines. */
+export function renderRows(rows: readonly (readonly Seg[])[], width: number, seps: readonly string[] = ROW_SEPS): string[] {
+	const out: string[] = [];
+	for (let i = 0; i < rows.length; i++) {
+		const line = fit(rows[i]!, width, seps[i]!);
+		if (line) out.push(line);
+	}
+	return out;
 }

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { DEFAULTS, ICONS, bar, fmtDuration, fmtTokens, loadConfig, PRISM_VERSION, safeFg } from "./index.ts";
+import { visibleWidth } from "@earendil-works/pi-tui";
+import { DEFAULTS, ICONS, bar, fit, fmtDuration, fmtTokens, loadConfig, PRISM_VERSION, safeFg, seg } from "./index.ts";
 
 /** Structural stand-in for pi's Theme: colors by 256-index, throws on unknown tokens like the real one. */
 function mockTheme(ap: "dark" | "light" = "dark", mode: "truecolor" | "256color" = "truecolor"): Theme {
@@ -125,4 +126,40 @@ test("safeFg: falls back to muted when the theme lacks a token", () => {
 test("ICONS: both sets have every key", () => {
 	assert.deepEqual(Object.keys(ICONS.nerd).sort(), Object.keys(ICONS.ascii).sort());
 	assert.equal(ICONS.nerd.model, "\uF221");
+});
+
+test("fit: joins with the separator when everything fits; counts separator width; empty → empty", () => {
+	assert.equal(fit([seg("a", 1), seg("b", 2)], 10, " · "), "a · b");
+	assert.equal(fit([seg("a", 1), seg("b", 1)], 2, " "), "a");
+	assert.equal(fit([], 10, " "), "");
+});
+
+test("fit: drops the lowest priority first, rightmost on ties", () => {
+	const s = [seg("aa", 5), seg("bb", 1), seg("cc", 1)];
+	assert.equal(fit(s, 5, ""), "aabb");
+	assert.equal(fit(s, 3, ""), "aa");
+});
+
+test("fit: swaps to a fallback before dropping, follows the chain, then drops", () => {
+	const chain = seg("LONG", 90, { fallback: () => seg("mid", 50, { fallback: () => seg("x", 30) }) });
+	const s = [seg("A", 100), chain];
+	assert.equal(fit(s, 10, ""), "ALONG");
+	assert.equal(fit(s, 4, ""), "Amid");
+	assert.equal(fit(s, 2, ""), "Ax");
+	assert.equal(fit(s, 1, ""), "A");
+});
+
+test("fit: sticky segments survive and the line is truncated when only sticky remain", () => {
+	const s = [seg("abc", 100, { sticky: true }), seg("de", 1, { sticky: true })];
+	assert.equal(fit(s, 5, ""), "abcde");
+	const t = fit(s, 4, "");
+	assert.equal(visibleWidth(t), 4);
+	assert.ok(t.startsWith("abc") && t.includes("…"));
+});
+
+test("fit: widths ignore ANSI codes", () => {
+	const colored = seg("\x1b[31mab\x1b[0m", 1);
+	assert.equal(colored.w, 2);
+	assert.equal(fit([colored, seg("c", 1)], 3, ""), "\x1b[31mab\x1b[0mc");
+	assert.equal(fit([seg("日本", 1), seg("x", 1)], 4, ""), "日本");
 });
