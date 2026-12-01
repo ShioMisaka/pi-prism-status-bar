@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { visibleWidth } from "@earendil-works/pi-tui";
-import { DEFAULTS, ICONS, bar, fit, fmtDuration, fmtTokens, loadConfig, PRISM_VERSION, safeFg, seg } from "./index.ts";
+import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
+import { DEFAULTS, ICONS, TIERS, bar, fit, fmtDuration, fmtTps, fmtTokens, loadConfig, paintTps, PRISM_VERSION, safeFg, seg, tpsNum, tierAnsi, tierOf } from "./index.ts";
 
 /** Structural stand-in for pi's Theme: colors by 256-index, throws on unknown tokens like the real one. */
 function mockTheme(ap: "dark" | "light" = "dark", mode: "truecolor" | "256color" = "truecolor"): Theme {
@@ -165,4 +165,44 @@ test("fit: widths ignore ANSI codes", () => {
 	// Everything dropped → "" (how row 2 hides); sticky survives a lower-pri neighbour that does not fit.
 	assert.equal(fit([seg("ab", 1)], 1, ""), "");
 	assert.equal(fit([seg("m", 100, { sticky: true }), seg("x", 1)], 1, ""), "m");
+});
+
+test("tierOf: ten tiers with the spec's boundaries", () => {
+	const ids = [-1, 39.9, 40, 69.9, 70, 149.9, 150, 199.9, 200, 299.9, 300, 499.9, 500, 799.9, 800, 999.9, 1000, 1999.9, 2000, 99_999].map((v) => tierOf(v).id);
+	assert.deepEqual(ids, [
+		"slow", "slow", "moderate", "moderate", "smooth", "smooth", "brisk", "brisk", "fast", "fast",
+		"rapid", "rapid", "veryFast", "veryFast", "extreme", "extreme", "hyper", "hyper", "ultra", "ultra",
+	]);
+	assert.equal(TIERS.length, 10);
+});
+
+test("tierAnsi: truecolor dark/light variants and 256-color quantization", () => {
+	const slow = TIERS[0]!;
+	assert.equal(tierAnsi(slow, mockTheme("dark", "truecolor")), "\x1b[38;2;255;107;87m");
+	assert.equal(tierAnsi(slow, mockTheme("light", "truecolor")), "\x1b[38;2;216;72;47m");
+	assert.match(tierAnsi(slow, mockTheme("dark", "256color")), /^\x1b\[38;5;\d+m$/);
+});
+
+test("paintTps: ultra renders a per-character gradient only in truecolor", () => {
+	const g = paintTps("abcd", 2500, mockTheme("dark", "truecolor"));
+	assert.equal((g.match(/\x1b\[38;2;/g) ?? []).length, 4);
+	assert.ok(g.endsWith("d\x1b[0m"));
+	assert.equal(stripTerminalSequences(g), "abcd");
+	const p = paintTps("abcd", 2500, mockTheme("dark", "256color"));
+	assert.equal((p.match(/\x1b\[38;5;/g) ?? []).length, 1);
+	assert.equal(p, `${tierAnsi(TIERS[9]!, mockTheme("dark", "256color"))}abcd\x1b[0m`);
+});
+
+test("paintTps: a single ultra character uses the fallback color; non-ultra is a flat color", () => {
+	assert.equal(paintTps("x", 2500, mockTheme("dark", "truecolor")), "\x1b[38;2;167;139;250mx\x1b[0m");
+	assert.equal(paintTps("x", 2500, mockTheme("light", "truecolor")), "\x1b[38;2;103;70;210mx\x1b[0m");
+	assert.equal(paintTps("hi", 45, mockTheme("dark", "truecolor")), "\x1b[38;2;245;185;68mhi\x1b[0m");
+});
+
+test("fmtTps / tpsNum", () => {
+	assert.equal(fmtTps(7.26), "7.3");
+	assert.equal(fmtTps(47.2), "47");
+	assert.equal(fmtTps(1234.5), "1235");
+	assert.equal(stripTerminalSequences(tpsNum(2500, T)), "2500✦");
+	assert.equal(stripTerminalSequences(tpsNum(100, T)), "100");
 });
