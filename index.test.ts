@@ -180,16 +180,17 @@ test("tierAnsi: truecolor dark/light variants and 256-color quantization", () =>
 	const slow = TIERS[0]!;
 	assert.equal(tierAnsi(slow, mockTheme("dark", "truecolor")), "\x1b[38;2;255;107;87m");
 	assert.equal(tierAnsi(slow, mockTheme("light", "truecolor")), "\x1b[38;2;216;72;47m");
-	assert.match(tierAnsi(slow, mockTheme("dark", "256color")), /^\x1b\[38;5;\d+m$/);
+	const q = tierAnsi(slow, mockTheme("dark", "256color"));
+	assert.ok(q.startsWith("\x1b[38;5;") && q.endsWith("m") && /^\d+$/.test(q.slice(7, -1)));
 });
 
 test("paintTps: ultra renders a per-character gradient only in truecolor", () => {
 	const g = paintTps("abcd", 2500, mockTheme("dark", "truecolor"));
-	assert.equal((g.match(/\x1b\[38;2;/g) ?? []).length, 4);
+	assert.equal(g.split("\x1b[38;2;").length - 1, 4);
 	assert.ok(g.endsWith("d\x1b[0m"));
 	assert.equal(stripTerminalSequences(g), "abcd");
 	const p = paintTps("abcd", 2500, mockTheme("dark", "256color"));
-	assert.equal((p.match(/\x1b\[38;5;/g) ?? []).length, 1);
+	assert.equal(p.split("\x1b[38;5;").length - 1, 1);
 	assert.equal(p, `${tierAnsi(TIERS[9]!, mockTheme("dark", "256color"))}abcd\x1b[0m`);
 });
 
