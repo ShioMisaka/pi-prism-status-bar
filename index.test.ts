@@ -255,5 +255,7 @@ test("gauge: 1/8 sub-cell fill with a 40 tps floor and peak scaling", () => {
 	assert.equal(plainG(30), "▕███·▏");
 	assert.equal(plainG(100), "▕████▏");
 	assert.equal(plainG(10, 100), "▕▍···▏");
+	assert.equal(plainG(1.25), "▕▏···▏");
+	assert.equal(plainG(8.75), "▕▉···▏");
 	assert.equal(visibleWidth(gauge(47, 11, 0, T)), 13);
 });
