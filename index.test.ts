@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import type { Seg } from "./index.ts";
-import { DEFAULTS, ICONS, TIERS, bar, fit, fmtDuration, fmtTps, fmtTokens, gauge, gradient, loadConfig, newToolState, paintTps, PRISM_VERSION, safeFg, seg, sparkline, Tps, toolSeg, tokEst, tpsNum, tierAnsi, tierOf } from "./index.ts";
+import { DEFAULTS, ICONS, TIERS, bar, fit, fmtDuration, fmtTps, fmtTokens, gauge, gradient, loadConfig, newToolState, paintTps, PRISM_VERSION, safeFg, seg, sessionStats, sparkline, Tps, toolSeg, tokEst, tpsNum, tierAnsi, tierOf } from "./index.ts";
 
 /** Structural stand-in for pi's Theme: colors by 256-index, throws on unknown tokens like the real one. */
 function mockTheme(ap: "dark" | "light" = "dark", mode: "truecolor" | "256color" = "truecolor"): Theme {
@@ -390,4 +390,34 @@ test("toolSeg: marks, names and counts are colored", () => {
 	const text = toolSeg(toolFixture(), 4, ICONS.nerd, T, 0)!.text;
 	assert.ok(text.includes("\x1b[38;5;2m✓\x1b[0m \x1b[38;5;7mbash\x1b[0m\x1b[38;5;8m ×2\x1b[0m"));
 	assert.ok(text.includes("\x1b[38;5;1m✗\x1b[0m"));
+});
+
+test("sessionStats: empty → zeros and nulls", () => {
+	assert.deepEqual(sessionStats([], undefined, 1000), { startMs: null, toolCalls: 0, tokens: 0, cacheHit: null });
+});
+
+test("sessionStats: sums usage across entry kinds, counts toolResults, keeps the last assistant's cache hit", () => {
+	const now = Date.parse("2026-12-01T12:00:00Z");
+	const entries = [
+		{ type: "message", message: { role: "assistant", usage: { input: 100, output: 20, cacheRead: 300, cacheWrite: 0 } } },
+		{ type: "message", message: { role: "toolResult", usage: { input: 0, output: 5 } } },
+		{ type: "usage", usage: { input: 50 } },
+		{ type: "compaction", usage: { input: 10, cacheRead: 10 } },
+		{ type: "message", message: { role: "user" } },
+		{ type: "message", message: { role: "assistant", usage: { input: 10, output: 1, cacheRead: 0, cacheWrite: 0 } } },
+	];
+	assert.deepEqual(sessionStats(entries, "2026-12-01T10:00:00Z", now), {
+		startMs: Date.parse("2026-12-01T10:00:00Z"),
+		toolCalls: 1,
+		tokens: 506,
+		cacheHit: 0,
+	});
+	assert.equal(sessionStats(entries.slice(0, 1), undefined, now).cacheHit, 75);
+});
+
+test("sessionStats: garbage usage is ignored; invalid or far-future timestamps → null", () => {
+	assert.deepEqual(sessionStats([{ type: "message", message: { role: "assistant", usage: { input: "x", output: -1 } } }], undefined, 0).tokens, 0);
+	assert.equal(sessionStats([], "nope", 1000).startMs, null);
+	assert.equal(sessionStats([], new Date(5000).toISOString(), 1000).startMs, 5000);
+	assert.equal(sessionStats([], new Date(100_000).toISOString(), 1000).startMs, null);
 });
