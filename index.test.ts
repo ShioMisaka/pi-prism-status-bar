@@ -162,4 +162,7 @@ test("fit: widths ignore ANSI codes", () => {
 	assert.equal(colored.w, 2);
 	assert.equal(fit([colored, seg("c", 1)], 3, ""), "\x1b[31mab\x1b[0mc");
 	assert.equal(fit([seg("日本", 1), seg("x", 1)], 4, ""), "日本");
+	// Everything dropped → "" (how row 2 hides); sticky survives a lower-pri neighbour that does not fit.
+	assert.equal(fit([seg("ab", 1)], 1, ""), "");
+	assert.equal(fit([seg("m", 100, { sticky: true }), seg("x", 1)], 1, ""), "m");
 });
