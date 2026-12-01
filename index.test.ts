@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
-import { DEFAULTS, ICONS, TIERS, bar, fit, fmtDuration, fmtTps, fmtTokens, gauge, gradient, loadConfig, paintTps, PRISM_VERSION, safeFg, seg, sparkline, tpsNum, tierAnsi, tierOf } from "./index.ts";
+import { DEFAULTS, ICONS, TIERS, bar, fit, fmtDuration, fmtTps, fmtTokens, gauge, gradient, loadConfig, paintTps, PRISM_VERSION, safeFg, seg, sparkline, Tps, tokEst, tpsNum, tierAnsi, tierOf } from "./index.ts";
 
 /** Structural stand-in for pi's Theme: colors by 256-index, throws on unknown tokens like the real one. */
 function mockTheme(ap: "dark" | "light" = "dark", mode: "truecolor" | "256color" = "truecolor"): Theme {
@@ -258,4 +258,74 @@ test("gauge: 1/8 sub-cell fill with a 40 tps floor and peak scaling", () => {
 	assert.equal(plainG(1.25), "▕▏···▏");
 	assert.equal(plainG(8.75), "▕▉···▏");
 	assert.equal(visibleWidth(gauge(47, 11, 0, T)), 13);
+});
+
+test("tokEst: ceil(chars / 4)", () => {
+	assert.deepEqual([0, 1, 4, 5, 8].map(tokEst), [0, 1, 1, 2, 2]);
+});
+
+test("Tps.live: null before the first delta and for the first 300ms, then chars/4 per second", () => {
+	const t = new Tps(12);
+	assert.equal(t.live(1000), null);
+	t.start();
+	assert.equal(t.live(1000), null);
+	t.delta(400, 1000);
+	assert.equal(t.live(1200), null);
+	assert.equal(t.live(2000), 100);
+	t.delta(400, 2100);
+	assert.equal(t.live(3000), 100);
+	assert.equal(t.live(5000), 50);
+});
+
+test("Tps.end: real output wins, char estimate is the fallback, tiny/empty streams are skipped, buffers and peak update", () => {
+	const t = new Tps(3);
+	t.start();
+	t.delta(400, 1000);
+	assert.equal(t.end(120, 2000), 120);
+	t.start();
+	t.delta(400, 3000);
+	assert.equal(t.end(undefined, 4000), 100);
+	t.start();
+	assert.equal(t.end(undefined, 5000), undefined);
+	t.start();
+	t.delta(400, 6000);
+	assert.equal(t.end(10, 6050), undefined);
+	t.start();
+	t.delta(0, 7000);
+	assert.equal(t.end(0, 8000), undefined);
+	assert.deepEqual(t.spark, [120, 100]);
+	assert.equal(t.peak, 120);
+	assert.equal(t.all.length, 2);
+	assert.equal(t.live(9000), null);
+});
+
+test("Tps: buffers are capped", () => {
+	const t = new Tps(5, 60, 500);
+	for (let i = 0; i < 600; i++) {
+		t.start();
+		t.delta(400, i * 10_000);
+		t.end(100, i * 10_000 + 1000);
+	}
+	assert.equal(t.all.length, 500);
+	assert.equal(t.win.length, 60);
+	assert.equal(t.spark.length, 5);
+	assert.equal(t.peak, 100);
+});
+
+test("Tps.stats: avg over the last 60s, all-time mean, p95 by sorted index; empty → zeros", () => {
+	const t = new Tps(5);
+	const now = 1_000_000;
+	t.win.push({ v: 10, t: now - 120_000 }, { v: 20, t: now - 1000 }, { v: 30, t: now - 500 });
+	for (const v of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) t.all.push(v);
+	assert.deepEqual(t.stats(now), { avg: 25, mu: 5.5, p95: 10 });
+	assert.deepEqual(new Tps(5).stats(0), { avg: 0, mu: 0, p95: 0 });
+});
+
+test("Tps.reset clears everything", () => {
+	const t = new Tps(5);
+	t.start();
+	t.delta(400, 1000);
+	t.end(100, 2000);
+	t.reset();
+	assert.deepEqual([t.win.length, t.all.length, t.spark.length, t.peak, t.streaming, t.live(3000)], [0, 0, 0, 0, false, null]);
 });
