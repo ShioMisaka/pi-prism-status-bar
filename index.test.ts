@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
-import { DEFAULTS, ICONS, TIERS, bar, fit, fmtDuration, fmtTps, fmtTokens, gradient, loadConfig, paintTps, PRISM_VERSION, safeFg, seg, tpsNum, tierAnsi, tierOf } from "./index.ts";
+import { DEFAULTS, ICONS, TIERS, bar, fit, fmtDuration, fmtTps, fmtTokens, gauge, gradient, loadConfig, paintTps, PRISM_VERSION, safeFg, seg, sparkline, tpsNum, tierAnsi, tierOf } from "./index.ts";
 
 /** Structural stand-in for pi's Theme: colors by 256-index, throws on unknown tokens like the real one. */
 function mockTheme(ap: "dark" | "light" = "dark", mode: "truecolor" | "256color" = "truecolor"): Theme {
@@ -229,4 +229,31 @@ test("paintTps: empty text is empty; tierOf maps non-finite input to the slowest
 	assert.equal(paintTps("", 2500, T), "");
 	assert.equal(tierOf(Number.NaN).id, "slow");
 	assert.equal(tierOf(Number.POSITIVE_INFINITY).id, "slow");
+});
+
+test("sparkline: empty → empty string", () => {
+	assert.equal(sparkline([], 12, T), "");
+});
+
+test("sparkline: min–max normalizes over the window, dim-padded on the left, capped to len", () => {
+	assert.equal(stripTerminalSequences(sparkline([40, 42, 45], 5, T)), "··▁▄█");
+	assert.equal(visibleWidth(sparkline([40, 42, 45], 5, T)), 5);
+	assert.equal(stripTerminalSequences(sparkline([1, 2, 3, 4, 5, 6], 3, T)), "▁▅█");
+	assert.equal(stripTerminalSequences(sparkline([40, 42, 45], 3, T)), "▁▄█");
+});
+
+test("sparkline: flat series → mid bar, all-zero → bottom bar", () => {
+	assert.equal(stripTerminalSequences(sparkline([50, 50], 4, T)), "··▄▄");
+	assert.equal(stripTerminalSequences(sparkline([0, 0], 2, T)), "▁▁");
+});
+
+test("gauge: 1/8 sub-cell fill with a 40 tps floor and peak scaling", () => {
+	const plainG = (tps: number, peak = 0, len = 4) => stripTerminalSequences(gauge(tps, len, peak, T));
+	assert.equal(plainG(0), "▕····▏");
+	assert.equal(plainG(5), "▕▌···▏");
+	assert.equal(plainG(20), "▕██··▏");
+	assert.equal(plainG(30), "▕███·▏");
+	assert.equal(plainG(100), "▕████▏");
+	assert.equal(plainG(10, 100), "▕▍···▏");
+	assert.equal(visibleWidth(gauge(47, 11, 0, T)), 13);
 });
