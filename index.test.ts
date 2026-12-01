@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { loadConfig, PRISM_VERSION } from "./index.ts";
+import { DEFAULTS, loadConfig, PRISM_VERSION } from "./index.ts";
 
 test("skeleton loads", () => {
 	assert.equal(PRISM_VERSION, "0.1.0");
@@ -44,14 +44,26 @@ test("loadConfig: wrong types and out-of-range values fall back with one warning
 		context: { warn: 101, barWidth: 2.5 },
 		cache: [],
 		tps: { sparkline: 3, gauge: 99 },
-		unknown: 1,
+		bogus: 1,
 	});
 	assert.equal(r.cfg.enabled, true);
 	assert.equal(r.cfg.icons, "nerd");
 	assert.deepEqual(r.cfg.context, { warn: 50, danger: 80, barWidth: 10 });
+	assert.deepEqual(r.cfg.cache, { good: 80, ok: 50 });
+	assert.deepEqual(r.cfg.tools, { maxGroups: 4 });
 	assert.deepEqual(r.cfg.tps, { enabled: true, sparkline: 12, gauge: 11 });
 	assert.equal(r.warnings.length, 7);
 	assert.ok(r.warnings.some((w) => w.includes("piPrism.icons")));
 	assert.ok(r.warnings.some((w) => w.includes("piPrism.cache")));
-	assert.ok(r.warnings.every((w) => !w.includes("unknown")));
+	assert.ok(r.warnings.every((w) => w.startsWith("piPrism.")));
+	assert.ok(r.warnings.every((w) => !w.includes("bogus")));
+});
+
+test("loadConfig: a non-object namespace → one warning and full defaults", () => {
+	for (const bad of [null, "piPrism", 42, []]) {
+		const r = loadConfig(bad);
+		assert.deepEqual(r.cfg, DEFAULTS);
+		assert.equal(r.warnings.length, 1);
+		assert.ok(r.warnings[0]!.startsWith("piPrism: expected an object"));
+	}
 });

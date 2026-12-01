@@ -34,25 +34,33 @@ const RANGES: Record<string, readonly [number, number]> = {
 	"tps.gauge": [5, 20],
 };
 
+type NumPath = keyof typeof RANGES;
+
 type Warnings = string[];
+
+/** `JSON.stringify` for warning messages, capped so a pathological value cannot flood the notify line. */
+function show(v: unknown): string {
+	const s = String(JSON.stringify(v));
+	return s.length > 40 ? `${s.slice(0, 39)}…` : s;
+}
 
 function obj(raw: unknown, path: string, warnings: Warnings): Record<string, unknown> {
 	if (raw === undefined) return {};
 	if (raw !== null && typeof raw === "object" && !Array.isArray(raw)) return raw as Record<string, unknown>;
-	warnings.push(`${path}: expected an object, got ${JSON.stringify(raw)}; ignored`);
+	warnings.push(`${path}: expected an object, got ${show(raw)}; ignored`);
 	return {};
 }
 
-function num(raw: unknown, path: string, def: number, warnings: Warnings): number {
-	const [lo, hi] = RANGES[path]!;
+function num(raw: unknown, path: NumPath, def: number, warnings: Warnings): number {
+	const [lo, hi] = RANGES[path];
 	if (typeof raw === "number" && Number.isInteger(raw) && raw >= lo && raw <= hi) return raw;
-	if (raw !== undefined) warnings.push(`${path}: expected an integer ${lo}–${hi}, got ${JSON.stringify(raw)}; using ${def}`);
+	if (raw !== undefined) warnings.push(`piPrism.${path}: expected an integer ${lo}–${hi}, got ${show(raw)}; using ${def}`);
 	return def;
 }
 
 function bool(raw: unknown, path: string, def: boolean, warnings: Warnings): boolean {
 	if (typeof raw === "boolean") return raw;
-	if (raw !== undefined) warnings.push(`${path}: expected a boolean, got ${JSON.stringify(raw)}; using ${def}`);
+	if (raw !== undefined) warnings.push(`${path}: expected a boolean, got ${show(raw)}; using ${def}`);
 	return def;
 }
 
@@ -66,7 +74,7 @@ export function loadConfig(raw: unknown): { cfg: Config; warnings: Warnings } {
 	const tps = obj(r.tps, "piPrism.tps", warnings);
 	let icons: Config["icons"] = DEFAULTS.icons;
 	if (r.icons === "nerd" || r.icons === "ascii") icons = r.icons;
-	else if (r.icons !== undefined) warnings.push(`piPrism.icons: expected "nerd" or "ascii", got ${JSON.stringify(r.icons)}; using "nerd"`);
+	else if (r.icons !== undefined) warnings.push(`piPrism.icons: expected "nerd" or "ascii", got ${show(r.icons)}; using "nerd"`);
 	return {
 		cfg: {
 			enabled: bool(r.enabled, "piPrism.enabled", DEFAULTS.enabled, warnings),
@@ -82,7 +90,7 @@ export function loadConfig(raw: unknown): { cfg: Config; warnings: Warnings } {
 			},
 			tools: { maxGroups: num(tools.maxGroups, "tools.maxGroups", DEFAULTS.tools.maxGroups, warnings) },
 			tps: {
-				enabled: bool(tps.enabled, "tps.enabled", DEFAULTS.tps.enabled, warnings),
+				enabled: bool(tps.enabled, "piPrism.tps.enabled", DEFAULTS.tps.enabled, warnings),
 				sparkline: num(tps.sparkline, "tps.sparkline", DEFAULTS.tps.sparkline, warnings),
 				gauge: num(tps.gauge, "tps.gauge", DEFAULTS.tps.gauge, warnings),
 			},
