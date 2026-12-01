@@ -98,6 +98,11 @@ test("fmtDuration: seconds with one decimal under 10s, then integer units", () =
 	assert.equal(fmtDuration(2 * 3_600_000 + 32 * 60_000), "2h 32m");
 	assert.equal(fmtDuration(27 * 3_600_000), "1d 3h");
 	assert.equal(fmtDuration(-5), "0.0s");
+	// Upper boundaries of each unit bucket.
+	assert.equal(fmtDuration(59_999), "59s");
+	assert.equal(fmtDuration(3_599_999), "59m 59s");
+	assert.equal(fmtDuration(86_399_999), "23h 59m");
+	assert.equal(fmtDuration(86_400_000), "1d 0h");
 });
 
 test("fmtTokens: matches pi's built-in formatTokens", () => {
@@ -109,6 +114,7 @@ test("bar: rounds the filled cell count, clamps, and has an ascii variant", () =
 	assert.equal(bar(0.6, 5, "ascii"), "###--");
 	assert.equal(bar(1.5, 3, "nerd"), "███");
 	assert.equal(bar(-1, 3, "nerd"), "░░░");
+	assert.equal(bar(0.95, 10, "nerd"), "██████████");
 });
 
 test("safeFg: falls back to muted when the theme lacks a token", () => {
