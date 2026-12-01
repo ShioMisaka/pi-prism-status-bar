@@ -236,8 +236,10 @@ const ULTRA_STOPS: Record<"dark" | "light", readonly [string, string, string]> =
 
 const RESET = "\x1b[0m";
 
+/** The tier whose range contains `tps`; non-finite input reads as the slowest tier. */
 export function tierOf(tps: number): Tier {
 	let found = TIERS[0]!;
+	if (!Number.isFinite(tps)) return found;
 	for (const t of TIERS) {
 		if (tps < t.from) break;
 		found = t;
@@ -260,18 +262,18 @@ export function tierAnsi(tier: Tier, theme: Theme): string {
 	return sgr;
 }
 
-const stopsCache = new Map<string, Color[]>();
-function ultraStops(appearance: string): Color[] {
+const stopsCache = new Map<Theme["appearance"], Color[]>();
+function ultraStops(appearance: Theme["appearance"]): Color[] {
 	let stops = stopsCache.get(appearance);
 	if (!stops) {
-		stops = (ULTRA_STOPS[appearance === "light" ? "light" : "dark"] as readonly string[]).map((h) => parseColor(h));
+		stops = ULTRA_STOPS[appearance].map((h) => parseColor(h));
 		stopsCache.set(appearance, stops);
 	}
 	return stops;
 }
 
 /** Per-character three-stop gradient in OKLCH (truecolor only; callers fall back to `tierAnsi` otherwise). */
-export function gradient(text: string, appearance: string): string {
+export function gradient(text: string, appearance: Theme["appearance"]): string {
 	const [a, b, c] = ultraStops(appearance);
 	const chars = [...text];
 	const n = chars.length;
@@ -286,8 +288,9 @@ export function gradient(text: string, appearance: string): string {
 	return out + RESET;
 }
 
-/** Colors `text` by speed: flat tier color, or the ultra gradient when the terminal is truecolor. */
+/** Colors `text` by speed: flat tier color, or the ultra gradient when the terminal is truecolor. Empty text → empty string. */
 export function paintTps(text: string, tps: number, theme: Theme): string {
+	if (text === "") return "";
 	const tier = tierOf(tps);
 	if (tier.id === "ultra" && theme.getColorMode() === "truecolor") return gradient(text, theme.appearance);
 	return `${tierAnsi(tier, theme)}${text}${RESET}`;

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
-import { DEFAULTS, ICONS, TIERS, bar, fit, fmtDuration, fmtTps, fmtTokens, loadConfig, paintTps, PRISM_VERSION, safeFg, seg, tpsNum, tierAnsi, tierOf } from "./index.ts";
+import { DEFAULTS, ICONS, TIERS, bar, fit, fmtDuration, fmtTps, fmtTokens, gradient, loadConfig, paintTps, PRISM_VERSION, safeFg, seg, tpsNum, tierAnsi, tierOf } from "./index.ts";
 
 /** Structural stand-in for pi's Theme: colors by 256-index, throws on unknown tokens like the real one. */
 function mockTheme(ap: "dark" | "light" = "dark", mode: "truecolor" | "256color" = "truecolor"): Theme {
@@ -205,4 +205,28 @@ test("fmtTps / tpsNum", () => {
 	assert.equal(fmtTps(1234.5), "1235");
 	assert.equal(stripTerminalSequences(tpsNum(2500, T)), "2500✦");
 	assert.equal(stripTerminalSequences(tpsNum(100, T)), "100");
+});
+
+test("tierAnsi: every tier's dark and light hex resolves to its exact truecolor SGR", () => {
+	const sgrOf = (hex: string) => {
+		const [r, g, b] = [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
+		return `\x1b[38;2;${r};${g};${b}m`;
+	};
+	for (const tier of TIERS) {
+		assert.equal(tierAnsi(tier, mockTheme("dark", "truecolor")), sgrOf(tier.dark), `${tier.id} dark`);
+		assert.equal(tierAnsi(tier, mockTheme("light", "truecolor")), sgrOf(tier.light), `${tier.id} light`);
+	}
+});
+
+test("gradient: endpoints are the exact stop colors and the middle is the blended stop", () => {
+	// dark stops #60a5fa → #a78bfa → #c084fc
+	assert.equal(gradient("abc", "dark"), "\x1b[38;2;96;165;250ma\x1b[38;2;167;139;250mb\x1b[38;2;192;132;252mc\x1b[0m");
+	assert.equal(gradient("", "dark"), "");
+});
+
+test("paintTps: empty text is empty; tierOf maps non-finite input to the slowest tier", () => {
+	assert.equal(paintTps("", 45, T), "");
+	assert.equal(paintTps("", 2500, T), "");
+	assert.equal(tierOf(Number.NaN).id, "slow");
+	assert.equal(tierOf(Number.POSITIVE_INFINITY).id, "slow");
 });
