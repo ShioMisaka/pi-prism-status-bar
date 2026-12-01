@@ -1,6 +1,29 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DEFAULTS, loadConfig, PRISM_VERSION } from "./index.ts";
+import type { Theme } from "@earendil-works/pi-coding-agent";
+import { DEFAULTS, ICONS, bar, fmtDuration, fmtTokens, loadConfig, PRISM_VERSION, safeFg } from "./index.ts";
+
+/** Structural stand-in for pi's Theme: colors by 256-index, throws on unknown tokens like the real one. */
+function mockTheme(ap: "dark" | "light" = "dark", mode: "truecolor" | "256color" = "truecolor"): Theme {
+	const idx: Record<string, number> = {
+		text: 7, muted: 8, dim: 8, accent: 13, success: 2, warning: 3, error: 1,
+		mdLink: 12, bashMode: 6, thinkingOff: 8, thinkingMinimal: 14, thinkingLow: 14, thinkingMedium: 13,
+		thinkingHigh: 13, thinkingXhigh: 5, thinkingMax: 1,
+	};
+	const code = (tok: string) => {
+		if (!(tok in idx)) throw new Error(`Unknown theme color: ${tok}`);
+		return `\x1b[38;5;${idx[tok]}m`;
+	};
+	return {
+		appearance: ap,
+		fg: (tok: string, s: string) => `${code(tok)}${s}\x1b[0m`,
+		bold: (s: string) => `\x1b[1m${s}\x1b[22m`,
+		getColorMode: () => mode,
+		getFgAnsi: (tok: string) => code(tok),
+		getThinkingBorderColor: (lvl: string) => (s: string) => `${code(`thinking${lvl[0]!.toUpperCase()}${lvl.slice(1)}`)}${s}\x1b[0m`,
+	} as unknown as Theme;
+}
+const T = mockTheme();
 
 test("skeleton loads", () => {
 	assert.equal(PRISM_VERSION, "0.1.0");
@@ -66,4 +89,34 @@ test("loadConfig: a non-object namespace → one warning and full defaults", () 
 		assert.equal(r.warnings.length, 1);
 		assert.ok(r.warnings[0]!.startsWith("piPrism: expected an object"));
 	}
+});
+
+test("fmtDuration: seconds with one decimal under 10s, then integer units", () => {
+	assert.equal(fmtDuration(4200), "4.2s");
+	assert.equal(fmtDuration(42_000), "42s");
+	assert.equal(fmtDuration(204_000), "3m 24s");
+	assert.equal(fmtDuration(2 * 3_600_000 + 32 * 60_000), "2h 32m");
+	assert.equal(fmtDuration(27 * 3_600_000), "1d 3h");
+	assert.equal(fmtDuration(-5), "0.0s");
+});
+
+test("fmtTokens: matches pi's built-in formatTokens", () => {
+	assert.deepEqual([999, 1234, 45_600, 3_900_000, 12_000_000].map(fmtTokens), ["999", "1.2k", "46k", "3.9M", "12M"]);
+});
+
+test("bar: rounds the filled cell count, clamps, and has an ascii variant", () => {
+	assert.equal(bar(0.138, 10, "nerd"), "█░░░░░░░░░");
+	assert.equal(bar(0.6, 5, "ascii"), "###--");
+	assert.equal(bar(1.5, 3, "nerd"), "███");
+	assert.equal(bar(-1, 3, "nerd"), "░░░");
+});
+
+test("safeFg: falls back to muted when the theme lacks a token", () => {
+	assert.equal(safeFg(T, "accent", "x"), "\x1b[38;5;13mx\x1b[0m");
+	assert.equal(safeFg(T, "nope" as never, "x"), "\x1b[38;5;8mx\x1b[0m");
+});
+
+test("ICONS: both sets have every key", () => {
+	assert.deepEqual(Object.keys(ICONS.nerd).sort(), Object.keys(ICONS.ascii).sort());
+	assert.equal(ICONS.nerd.model, "\uF221");
 });

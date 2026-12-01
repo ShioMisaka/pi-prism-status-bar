@@ -1,3 +1,5 @@
+import type { Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
+
 // pi-prism-status-bar — three-row status bar with a ten-tier tps meter for the pi coding agent.
 // Pure functions are exported for `node --test`; the default export wires them into pi.
 
@@ -98,4 +100,53 @@ export function loadConfig(raw: unknown): { cfg: Config; warnings: Warnings } {
 		},
 		warnings,
 	};
+}
+
+// ── Icons and formatters ─────────────────────────────────────────────────────
+
+export type Icons = Record<"model" | "ctx" | "dir" | "tools" | "run" | "up" | "toolCount" | "tok", string>;
+
+/** Nerd Font glyphs (private-use area) and their plain-ASCII stand-ins. Empty string = no icon. */
+export const ICONS: Record<"nerd" | "ascii", Icons> = {
+	nerd: { model: "\uF221", ctx: "󰆼", dir: "󰉋", tools: "󱁤", run: "󰐰", up: "󰥔", toolCount: "󱁤", tok: "󰊄" },
+	ascii: { model: "", ctx: "ctx", dir: "", tools: "", run: "", up: "up", toolCount: "tools", tok: "tok" },
+};
+
+const BAR_CHARS: Record<"nerd" | "ascii", readonly [string, string]> = { nerd: ["█", "░"], ascii: ["#", "-"] };
+
+/** `4.2s` under 10s, then `42s`, `3m 24s`, `2h 32m`, `1d 3h`. */
+export function fmtDuration(ms: number): string {
+	const total = Math.max(0, Math.floor(ms / 1000));
+	if (total < 10) return `${(Math.max(0, ms) / 1000).toFixed(1)}s`;
+	if (total < 60) return `${total}s`;
+	const m = Math.floor(total / 60);
+	if (m < 60) return `${m}m ${total % 60}s`;
+	const h = Math.floor(m / 60);
+	if (h < 24) return `${h}h ${m % 60}m`;
+	return `${Math.floor(h / 24)}d ${h % 24}h`;
+}
+
+/** Same buckets as pi's built-in footer: `999`, `1.2k`, `46k`, `3.9M`, `12M`. */
+export function fmtTokens(n: number): string {
+	if (n < 1000) return String(n);
+	if (n < 10_000) return `${(n / 1000).toFixed(1)}k`;
+	if (n < 1_000_000) return `${Math.round(n / 1000)}k`;
+	if (n < 10_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+	return `${Math.round(n / 1_000_000)}M`;
+}
+
+/** A `frac`-filled bar of `width` cells. */
+export function bar(frac: number, width: number, icons: "nerd" | "ascii"): string {
+	const [on, off] = BAR_CHARS[icons];
+	const filled = Math.round(Math.max(0, Math.min(1, frac)) * width);
+	return on.repeat(filled) + off.repeat(width - filled);
+}
+
+/** `theme.fg()` throws on tokens a custom theme lacks; fall back to `muted`. */
+export function safeFg(theme: Theme, token: ThemeColor, text: string): string {
+	try {
+		return theme.fg(token, text);
+	} catch {
+		return theme.fg("muted", text);
+	}
 }
