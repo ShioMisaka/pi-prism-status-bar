@@ -415,8 +415,9 @@ export class Tps {
 		return tokEst(this.chars) / ((now - this.firstMs) / 1000);
 	}
 
-	/** Records one sample; returns it, or `undefined` when the message is not measurable. */
+	/** Records one sample and returns it; `undefined` when nothing is streaming (so a repeated or post-abort `end()` never double-records) or the message is not measurable. */
 	end(output: number | undefined, now: number): number | undefined {
+		if (!this.streaming) return undefined;
 		this.streaming = false;
 		if (this.firstMs === 0) return undefined;
 		const tokens = output !== undefined && output > 0 ? output : tokEst(this.chars);
@@ -433,6 +434,7 @@ export class Tps {
 		return v;
 	}
 
+	/** `avg` over the 60 s window, `mu` and `p95` (nearest-rank) over all samples; zeros when empty. */
 	stats(now: number): TpsStats {
 		let sum = 0;
 		let n = 0;

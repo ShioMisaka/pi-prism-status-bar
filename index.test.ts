@@ -275,6 +275,9 @@ test("Tps.live: null before the first delta and for the first 300ms, then chars/
 	t.delta(400, 2100);
 	assert.equal(t.live(3000), 100);
 	assert.equal(t.live(5000), 50);
+	t.abort();
+	t.delta(400, 6000);
+	assert.equal(t.live(7000), null);
 });
 
 test("Tps.end: real output wins, char estimate is the fallback, tiny/empty streams are skipped, buffers and peak update", () => {
@@ -310,6 +313,13 @@ test("Tps: buffers are capped", () => {
 	assert.equal(t.win.length, 60);
 	assert.equal(t.spark.length, 5);
 	assert.equal(t.peak, 100);
+	// Caps keep the NEWEST values: one distinctive final sample lands at the end of every buffer.
+	t.start();
+	t.delta(400, 6_000_000);
+	t.end(200, 6_001_000);
+	assert.deepEqual(t.spark, [100, 100, 100, 100, 200]);
+	assert.equal(t.all.at(-1), 200);
+	assert.equal(t.win.at(-1)!.v, 200);
 });
 
 test("Tps.stats: avg over the last 60s, all-time mean, p95 by sorted index; empty → zeros", () => {
