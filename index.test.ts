@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
-import { DEFAULTS, ICONS, TIERS, bar, fit, fmtDuration, fmtTps, fmtTokens, gauge, gradient, loadConfig, paintTps, PRISM_VERSION, safeFg, seg, sparkline, Tps, tokEst, tpsNum, tierAnsi, tierOf } from "./index.ts";
+import type { Seg } from "./index.ts";
+import { DEFAULTS, ICONS, TIERS, bar, fit, fmtDuration, fmtTps, fmtTokens, gauge, gradient, loadConfig, newToolState, paintTps, PRISM_VERSION, safeFg, seg, sparkline, Tps, toolSeg, tokEst, tpsNum, tierAnsi, tierOf } from "./index.ts";
 
 /** Structural stand-in for pi's Theme: colors by 256-index, throws on unknown tokens like the real one. */
 function mockTheme(ap: "dark" | "light" = "dark", mode: "truecolor" | "256color" = "truecolor"): Theme {
@@ -339,4 +340,54 @@ test("Tps.reset clears everything", () => {
 	t.end(100, 2000);
 	t.reset();
 	assert.deepEqual([t.win.length, t.all.length, t.spark.length, t.peak, t.streaming, t.live(3000)], [0, 0, 0, 0, false, null]);
+});
+
+function toolFixture() {
+	const t = newToolState();
+	const add = (name: string, failed: boolean, n = 1) => {
+		const key = `${failed ? "✗" : "✓"}${name}`;
+		for (let i = 0; i < n; i++) {
+			const g = t.done.get(key);
+			if (g) g.n++;
+			else t.done.set(key, { name, failed, n: 1 });
+		}
+	};
+	add("bash", false, 2);
+	add("web-search-prime_web_search_prime", false, 1);
+	add("bash", true, 1);
+	return t;
+}
+const plainSeg = (s: Seg | undefined) => stripTerminalSequences(s?.text ?? "");
+
+test("toolSeg: empty → undefined", () => {
+	assert.equal(toolSeg(newToolState(), 4, ICONS.nerd, T, 0), undefined);
+});
+
+test("toolSeg: groups by (name, status) in first-seen order; running tools go last with elapsed", () => {
+	const t = toolFixture();
+	t.running.set("id1", { name: "read", startMs: 50_000 });
+	assert.equal(plainSeg(toolSeg(t, 4, ICONS.nerd, T, 53_000)), "󱁤  ✓ bash ×2 · ✓ web-search-prime_web_search_prime ×1 · ✗ bash ×1 · ◐ read 3.0s");
+});
+
+test("toolSeg: folds beyond maxGroups into +N (sum of folded calls); fallback shows the total", () => {
+	const t = toolFixture();
+	t.running.set("id1", { name: "read", startMs: 0 });
+	const s = toolSeg(t, 2, ICONS.nerd, T, 0)!;
+	assert.equal(plainSeg(s), "󱁤  ✓ bash ×2 · ✓ web-search-prime_web_search_prime ×1 · +2");
+	assert.equal(s.pri, 100);
+	assert.equal(plainSeg(s.fallback!()), "󱁤 5");
+	assert.equal(s.fallback!()!.pri, 50);
+	assert.equal(s.fallback!()!.fallback, undefined);
+});
+
+test("toolSeg: ascii icons", () => {
+	const s = toolSeg(toolFixture(), 4, ICONS.ascii, T, 0)!;
+	assert.equal(plainSeg(s), "✓ bash ×2 · ✓ web-search-prime_web_search_prime ×1 · ✗ bash ×1");
+	assert.equal(plainSeg(s.fallback!()), "tools 4");
+});
+
+test("toolSeg: marks, names and counts are colored", () => {
+	const text = toolSeg(toolFixture(), 4, ICONS.nerd, T, 0)!.text;
+	assert.ok(text.includes("\x1b[38;5;2m✓\x1b[0m \x1b[38;5;7mbash\x1b[0m\x1b[38;5;8m ×2\x1b[0m"));
+	assert.ok(text.includes("\x1b[38;5;1m✗\x1b[0m"));
 });

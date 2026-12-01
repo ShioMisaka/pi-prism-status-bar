@@ -453,3 +453,43 @@ export class Tps {
 		return { avg: n === 0 ? 0 : sum / n, mu, p95 };
 	}
 }
+
+// ── Row 2: this run's tools ──────────────────────────────────────────────────
+
+export interface ToolState {
+	/** Running tools by call id, in start order. */
+	running: Map<string, { name: string; startMs: number }>;
+	/** Finished calls keyed by `✓name` / `✗name`, in first-seen order. */
+	done: Map<string, { name: string; failed: boolean; n: number }>;
+}
+
+export function newToolState(): ToolState {
+	return { running: new Map(), done: new Map() };
+}
+
+/** `󱁤  ✓ bash ×2 · ◐ read 3s` as one segment; fallback `󱁤 N`; `undefined` when nothing ran. */
+export function toolSeg(t: ToolState, maxGroups: number, icons: Icons, theme: Theme, now: number): Seg | undefined {
+	const groups: { text: string; n: number }[] = [];
+	let total = 0;
+	for (const g of t.done.values()) {
+		const mark = theme.fg(g.failed ? "error" : "success", g.failed ? "✗" : "✓");
+		groups.push({ text: `${mark} ${theme.fg("text", g.name)}${theme.fg("dim", ` ×${g.n}`)}`, n: g.n });
+		total += g.n;
+	}
+	for (const r of t.running.values()) {
+		groups.push({ text: `${theme.fg("warning", "◐")} ${theme.fg("text", r.name)} ${theme.fg("dim", fmtDuration(now - r.startMs))}`, n: 1 });
+		total++;
+	}
+	if (groups.length === 0) return undefined;
+	const parts = groups.slice(0, maxGroups).map((g) => g.text);
+	const folded = groups.slice(maxGroups).reduce((a, g) => a + g.n, 0);
+	if (folded > 0) parts.push(theme.fg("dim", `+${folded}`));
+	const head = icons.tools ? `${theme.fg("muted", icons.tools)}  ` : "";
+	const plain = plainCount(icons.toolCount, total, theme);
+	return seg(`${head}${parts.join(theme.fg("dim", " · "))}`, 100, { fallback: () => seg(plain, 50) });
+}
+
+function plainCount(icon: string, total: number, theme: Theme): string {
+	const count = theme.fg("text", String(total));
+	return icon ? `${theme.fg("muted", icon)} ${count}` : count;
+}
