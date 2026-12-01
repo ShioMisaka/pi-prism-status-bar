@@ -1,0 +1,27 @@
+{
+  "name": "pi-prism-status-bar",
+  "version": "0.1.0",
+  "description": "Three-row status bar for pi with a ten-tier tokens-per-second meter",
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=22.19.0" },
+  "keywords": ["pi-package", "pi-extension", "statusline", "footer", "tps", "pi"],
+  "scripts": {
+    "check": "tsc -p tsconfig.json --noEmit",
+    "test": "node --experimental-strip-types --test index.test.ts"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-ai": "^1.7.0",
+    "@earendil-works/pi-coding-agent": "^1.7.0",
+    "@earendil-works/pi-tui": "^1.7.0",
+    "@types/node": "^26.0.0",
+    "typescript": "^7.0.0"
+  },
+  "pi": {
+    "extensions": ["./index.ts"]
+  }
+}
