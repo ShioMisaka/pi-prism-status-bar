@@ -203,7 +203,7 @@ test("ICONS: every nerd glyph is one pinned Nerd Font v3 code point; both sets s
 });
 
 test("cleanName: strips control and format characters (bidi overrides, zero-width) and nothing else", () => {
-	assert.equal(cleanName("web\u202Esearch\u200B\nok\u{F4BC} 日本"), `websearchok${MODEL} 日本`);
+	assert.equal(cleanName("web\u202Esearch\u200B\nok\u{F4BC} 宽度"), `websearchok${MODEL} 宽度`);
 });
 
 test("fit: joins with the separator when everything fits; counts separator width; empty → empty", () => {
@@ -239,7 +239,7 @@ test("fit: widths ignore ANSI codes", () => {
 	const colored = seg("\x1b[31mab\x1b[0m", 1);
 	assert.equal(colored.w, 2);
 	assert.equal(fit([colored, seg("c", 1)], 3, ""), "\x1b[31mab\x1b[0mc");
-	assert.equal(fit([seg("日本", 1), seg("x", 1)], 4, ""), "日本");
+	assert.equal(fit([seg("宽度", 1), seg("x", 1)], 4, ""), "宽度");
 	// Everything dropped → "" (how row 2 hides); sticky survives a lower-pri neighbour that does not fit.
 	assert.equal(fit([seg("ab", 1)], 1, ""), "");
 	assert.equal(fit([seg("m", 100, { sticky: true }), seg("x", 1)], 1, ""), "m");
