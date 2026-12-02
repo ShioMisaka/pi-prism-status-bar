@@ -37,7 +37,7 @@ export interface FooterInput {
 	sess: () => SessStats | null;
 }
 
-export function tpsView(cfg: Config, tps: Tps, now: number): TpsView | null {
+function tpsView(cfg: Config, tps: Tps, now: number): TpsView | null {
 	if (!cfg.tps.enabled) return null;
 	const s = tps.stats(now);
 	return {

@@ -25,7 +25,7 @@ export function tokenColor(theme: Theme, token: ThemeToken): Color | undefined {
 /** Closes a foreground colour only, unlike `\x1b[0m`, so tier colours compose inside a block or a bold span. */
 export const FG_END = "\x1b[39m";
 
-// ── Row 1 ────────────────────────────────────────────────────────────────────
+// ── Brushes ──────────────────────────────────────────────────────────────────
 
 /**
  * How row 1 colours the pieces of a segment. A plain brush sets the foreground only. A block's brush also

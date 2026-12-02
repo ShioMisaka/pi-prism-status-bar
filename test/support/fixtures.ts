@@ -34,7 +34,7 @@ export const row1In = {
 };
 export const w1 = (...s: Seg[]) => s.reduce((a, x) => a + x.w, 0) + (s.length - 1); // sep " "
 export const PLAIN: Config = { ...DEFAULTS, style: "plain" };
-export type Identity = Parameters<typeof row1>[0];
+type Identity = Parameters<typeof row1>[0];
 export const row1Row = (d: Identity = row1In, cfg: Config = PLAIN, theme: Theme = T): Row => row1(d, cfg, theme);
 export const row1Segs = (d: Identity = row1In, cfg: Config = PLAIN, theme: Theme = T): readonly Seg[] =>
 	row1Row(d, cfg, theme).segs;

@@ -18,7 +18,7 @@ import { SYSTEM_TIMERS, type Timers } from "./src/timers.ts";
 import { newToolState } from "./src/tools.ts";
 
 // pi-prism-status-bar — three-row status bar with a ten-tier tps meter for the pi coding agent.
-// Pure functions are exported for `node --test`; the default export wires them into pi.
+// Modules live in `src/`; the default export wires them into pi. Tests import from `src/` directly.
 
 /** Kept equal to `version` in package.json by a test. */
 export const PRISM_VERSION = "0.3.0";
