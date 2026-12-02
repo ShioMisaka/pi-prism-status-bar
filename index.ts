@@ -1,6 +1,7 @@
 import type { ExtensionAPI, ExtensionContext, ReadonlyFooterDataProvider, Theme, ThemeAppearance, ThemeColor, ThemeToken } from "@earendil-works/pi-coding-agent";
 import type { Component, Focusable, TUI } from "@earendil-works/pi-tui";
 import { backgroundAnsi, colorToOklch, foregroundAnsi, mixColors, parseColor, truncateToWidth, visibleWidth, type Color } from "@earendil-works/pi-tui";
+import { execFile } from "node:child_process";
 import { basename } from "node:path";
 import { homedir } from "node:os";
 
@@ -8,7 +9,7 @@ import { homedir } from "node:os";
 // Pure functions are exported for `node --test`; the default export wires them into pi.
 
 /** Kept equal to `version` in package.json by a test. */
-export const PRISM_VERSION = "0.2.0";
+export const PRISM_VERSION = "0.3.0";
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
@@ -704,6 +705,117 @@ export function rainbow(text: string, theme: Theme, brush: Brush): string {
 	return chars.map((c, i) => brush.color(stops[Math.round((i * (stops.length - 1)) / Math.max(1, chars.length - 1))]!, c)).join("");
 }
 
+// ── Git working tree ─────────────────────────────────────────────────────────
+
+/**
+ * The working tree against HEAD: lines added and deleted — staged and unstaged together, `null` when git could
+ * not count them — and the untracked entries as `git status` lists them (a directory is one entry).
+ */
+export interface GitStatus {
+	added: number | null;
+	deleted: number | null;
+	untracked: number;
+}
+
+/** Runs git with `args` in `cwd`; `null` on any failure (not a repository, git missing). Substitutable so tests can script it. */
+export type GitRunner = (args: string[], cwd: string) => Promise<string | null>;
+
+/** How often the footer re-reads the working tree, so edits made outside pi show up without a run. */
+export const GIT_POLL_MS = 5000;
+
+/** The empty tree: `git diff` against it stands in for HEAD in a repository without commits. */
+const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+
+/** Sums `git diff --numstat`: `added<TAB>deleted<TAB>path` per line, `-` for binary files. Anything else is skipped. */
+export function parseNumstat(out: string): { added: number; deleted: number } {
+	let added = 0;
+	let deleted = 0;
+	for (const line of out.split("\n")) {
+		const cols = line.split("\t");
+		if (cols.length >= 3 && /^\d+$/.test(cols[0]!) && /^\d+$/.test(cols[1]!)) {
+			added += Number(cols[0]);
+			deleted += Number(cols[1]);
+		}
+	}
+	return { added, deleted };
+}
+
+/** Untracked entries in `git ls-files --others --directory` output: one per line. */
+export function countUntracked(out: string): number {
+	return out.split("\n").filter((line) => line !== "").length;
+}
+
+/**
+ * The working tree's status for `cwd`. Two reads run side by side — the line counts from `git diff --numstat HEAD`,
+ * the untracked entries from `ls-files` (over the whole repository: without `:/` it stops at `cwd`) — and a HEAD
+ * that cannot be diffed (a repository without commits) falls back to the empty tree.
+ */
+export async function readGitStatus(run: GitRunner, cwd: string): Promise<GitStatus> {
+	const [head, others] = await Promise.all([run(["diff", "--numstat", "HEAD"], cwd), run(["ls-files", "--others", "--exclude-standard", "--directory", "--", ":/"], cwd)]);
+	const numstat = head ?? (await run(["diff", "--numstat", EMPTY_TREE], cwd));
+	return { ...(numstat === null ? { added: null, deleted: null } : parseNumstat(numstat)), untracked: countUntracked(others ?? "") };
+}
+
+const SYSTEM_GIT: GitRunner = (args, cwd) =>
+	new Promise((resolve) => {
+		// `--no-optional-locks`: never write the index, so a read cannot hold up a git command of the user's.
+		execFile("git", ["--no-optional-locks", ...args], { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }, (error, stdout) => resolve(error ? null : stdout));
+	});
+
+export interface GitReader {
+	/** Reads the tree for `key` in the background; one read at a time, a request during a read becomes one follow-up. */
+	refresh(key: string): void;
+	/** The footer went away: a read in flight lands nowhere and a queued request is dropped. */
+	stop(): void;
+	/** The last read for `key`, or `null` — a render never waits for one. */
+	for(key: string): GitStatus | null;
+	/** Outside a repository: the old status goes. */
+	clear(): void;
+}
+
+/**
+ * The working-tree read behind the branch name. A render only ever sees `for()`: the last read that landed, for
+ * the directory it was taken in. `stop()` bumps a generation, so a read still in flight is recognised as stale
+ * when it lands — whether or not a new footer has started reading again meanwhile.
+ */
+export function gitReader(run: GitRunner, repaint: () => void): GitReader {
+	let current: { key: string; status: GitStatus } | undefined;
+	let busy = false;
+	let queued: { key: string; gen: number } | undefined;
+	let gen = 0;
+	const refresh = (key: string): void => {
+		if (busy) {
+			queued = { key, gen };
+			return;
+		}
+		const started = gen;
+		busy = true;
+		void readGitStatus(run, key)
+			.catch(() => undefined)
+			.then((status) => {
+				busy = false;
+				if (status && started === gen) {
+					current = { key, status };
+					repaint();
+				}
+				const next = queued;
+				queued = undefined;
+				if (next && next.gen === gen) refresh(next.key);
+			});
+	};
+	return {
+		refresh,
+		stop: () => {
+			gen++;
+			queued = undefined;
+		},
+		for: (key) => (current?.key === key ? current.status : null),
+		clear: () => {
+			current = undefined;
+		},
+	};
+}
+
 // ── Row 1 ────────────────────────────────────────────────────────────────────
 
 /**
@@ -807,13 +919,14 @@ function ctxSeg(pct: number | null, cfg: Config, icon: string, piece: (tint: The
 }
 
 /**
- * Identity row: model (+thinking level), context bar, directory, git branch. `top` marks the model's highest
- * thinking level. Under `style: "blocks"` each segment sits on a block — tinted from its token, the identity
- * block on its fixed slate — and powerline separators join them; the first block's padding is the column the
- * rows below lead with (`Row.lead`). `ascii` icons and themes without the surface colour render plain.
+ * Identity row: model (+thinking level), context bar, directory, git branch and its working-tree status.
+ * `top` marks the model's highest thinking level. Under `style: "blocks"` each segment sits on a block — tinted
+ * from its token, the identity block on its fixed slate — and powerline separators join them; the first block's
+ * padding is the column the rows below lead with (`Row.lead`). `ascii` icons and themes without the surface
+ * colour render plain.
  */
 export function row1(
-	d: { model: string; thinking: ThinkingLevel | undefined; top: boolean; pct: number | null; cwd: string; home: string; branch: string | null },
+	d: { model: string; thinking: ThinkingLevel | undefined; top: boolean; pct: number | null; cwd: string; home: string; branch: string | null; status?: GitStatus | null },
 	cfg: Config,
 	theme: Theme,
 ): Row {
@@ -832,19 +945,20 @@ export function row1(
 	};
 	const model = piece("text", MODEL_BG[theme.appearance]);
 	const level = d.thinking ? (d.top ? model.brush.bold(rainbow(`(${d.thinking})`, theme, model.brush)) : model.brush.level(d.thinking, `(${d.thinking})`)) : "";
-	const modelIcon = icons.model ? model.brush.fg("muted", `${icons.model} `) : "";
+	// Two cells between the identity icon and the name: bold text reads cramped against the glyph at one.
+	const modelIcon = icons.model ? model.brush.fg("muted", `${icons.model}  `) : "";
 	// Drawn in `text` on the fixed slate, so the identity block stays neutral and distinct from the context block's accent tint.
 	const segs = [model.make(`${modelIcon}${model.brush.bold(model.brush.fg("text", d.model))}${level}`, PRI.model, { sticky: true })];
 	segs.push(ctxSeg(d.pct, cfg, icons.ctx, piece));
 	const dir = piece("mdLink");
 	const name = d.cwd === d.home ? "~" : basename(d.cwd);
 	segs.push(dir.make(icons.dir ? `${dir.brush.fg("mdLink", `${icons.dir} `)}${dir.brush.fg("mdLink", name)}` : dir.brush.fg("mdLink", name), PRI.dir));
-	if (d.branch === "detached") {
-		const warn = piece("warning");
-		segs.push(warn.make(warn.brush.fg("warning", "⚠ detached"), PRI.branch));
-	} else if (d.branch) {
-		const git = piece("bashMode");
-		segs.push(git.make(`${icons.git ? git.brush.fg("bashMode", `${icons.git} `) : ""}${git.brush.fg("bashMode", d.branch)}`, PRI.branch));
+	const git = d.branch === "detached" ? piece("warning") : d.branch ? piece("bashMode") : undefined;
+	if (git && d.branch) {
+		const name = d.branch === "detached" ? git.brush.fg("warning", "⚠ detached") : `${icons.git ? git.brush.fg("bashMode", `${icons.git} `) : ""}${git.brush.fg("bashMode", d.branch)}`;
+		const status = gitStatusText(d.status, git.brush);
+		// Under a narrow width the status goes first; the bare name survives one step longer, then the block.
+		segs.push(git.make(`${name}${status}`, PRI.branch, status ? { fallback: () => git.make(name, PRI.branch) } : {}));
 	}
 	if (!surface) return plain(segs, " ");
 	return {
@@ -852,6 +966,19 @@ export function row1(
 		sep: (l, r) => (l.bg && r.bg ? powerline(theme, l.bg, r.bg) : " "),
 		tail: (last) => (last.bg ? powerline(theme, last.bg) : ""),
 	};
+}
+
+/**
+ * The working tree after a branch name: ` (+8 -8·?1)`, each count in a theme colour — additions `success`, deletions
+ * `error`, untracked `warning` — with the punctuation dim. Zero and unknown counts are left out; a clean tree is "".
+ */
+export function gitStatusText(s: GitStatus | null | undefined, brush: Brush): string {
+	if (!s) return "";
+	const dim = (t: string): string => brush.fg("dim", t);
+	const lines = [s.added ? brush.fg("success", `+${s.added}`) : "", s.deleted ? brush.fg("error", `-${s.deleted}`) : ""].filter(Boolean).join(dim(" "));
+	const untracked = s.untracked ? brush.fg("warning", `?${s.untracked}`) : "";
+	if (!lines && !untracked) return "";
+	return `${dim(" (")}${lines}${lines && untracked ? dim("·") : ""}${untracked}${dim(")")}`;
 }
 
 /** Tools: a single segment that folds to `N tools` and then hides. */
@@ -1013,7 +1140,7 @@ function notifyWarnings(c: ExtensionContext, warnings: readonly string[]): void 
 	c.ui.notify(`piPrism: ${shown}${warnings.length > 3 ? ` · (+${warnings.length - 3} more)` : ""}`, "warning");
 }
 
-export default function prism(pi: ExtensionAPI, timers: Timers = SYSTEM_TIMERS): void {
+export default function prism(pi: ExtensionAPI, timers: Timers = SYSTEM_TIMERS, git: GitRunner = SYSTEM_GIT): void {
 	let cfg: Config = DEFAULTS;
 	const run = newRun();
 	const tools = newToolState();
@@ -1023,9 +1150,11 @@ export default function prism(pi: ExtensionAPI, timers: Timers = SYSTEM_TIMERS):
 	let ctx: ExtensionContext | undefined;
 	let slow: unknown;
 	let fast: unknown;
+	let poll: unknown;
 	let spin = 0;
 
 	const repaint = (): void => host?.tui.requestRender();
+	const reader = gitReader(git, repaint);
 	const stopSlow = (): void => {
 		if (slow !== undefined) timers.clearInterval(slow);
 		slow = undefined;
@@ -1037,6 +1166,10 @@ export default function prism(pi: ExtensionAPI, timers: Timers = SYSTEM_TIMERS):
 	const stopAll = (): void => {
 		stopSlow();
 		stopFast();
+	};
+	const stopPoll = (): void => {
+		if (poll !== undefined) timers.clearInterval(poll);
+		poll = undefined;
 	};
 	const startSlow = (): void => {
 		stopSlow();
@@ -1067,6 +1200,13 @@ export default function prism(pi: ExtensionAPI, timers: Timers = SYSTEM_TIMERS):
 		return { streaming: tps.streaming, live: tps.live(now), spark: tps.spark, avg: s.avg, mu: s.mu, p95: s.p95, peak: tps.peak };
 	};
 
+	/** pi's own branch lookup says null outside a repository: nothing to read there, and the old status goes. */
+	const refreshGit = (): void => {
+		if (!host || !ctx) return;
+		if (host.footerData.getGitBranch() === null) reader.clear();
+		else reader.refresh(ctx.cwd);
+	};
+
 	const lines = (width: number): string[] => {
 		if (!ctx || !host) return [];
 		try {
@@ -1084,6 +1224,7 @@ export default function prism(pi: ExtensionAPI, timers: Timers = SYSTEM_TIMERS):
 					cwd: ctx.cwd,
 					home: homedir(),
 					branch: host.footerData.getGitBranch(),
+					status: reader.for(ctx.cwd),
 				},
 				cfg,
 				host.theme,
@@ -1108,11 +1249,19 @@ export default function prism(pi: ExtensionAPI, timers: Timers = SYSTEM_TIMERS):
 	// The `theme` argument is pi's live Proxy (always the current theme); caches elsewhere key on appearance/color mode, never on identity.
 	const factory = (tui: TUI, theme: Theme, footerData: ReadonlyFooterDataProvider) => {
 		host = { tui, theme, footerData };
+		// pi's own HEAD watcher: a branch switch is a different tree to describe.
+		const unsubscribe = footerData.onBranchChange(refreshGit);
+		// Idle too, the footer re-reads the tree now and then, so edits made outside pi show up without a run.
+		poll = timers.setInterval(refreshGit, GIT_POLL_MS);
+		refreshGit();
 		return {
 			render: (width: number) => lines(width),
 			invalidate() {},
 			dispose() {
 				stopAll();
+				stopPoll();
+				unsubscribe();
+				reader.stop();
 				host = undefined;
 			},
 		};
@@ -1162,6 +1311,7 @@ export default function prism(pi: ExtensionAPI, timers: Timers = SYSTEM_TIMERS):
 		run.status = last?.role === "assistant" && last.stopReason === "aborted" ? "cancelled" : last?.role === "assistant" && last.stopReason === "error" ? "failed" : "done";
 		tps.abort();
 		stopAll();
+		refreshGit();
 		repaint();
 	});
 	pi.on("turn_start", () => {
@@ -1176,6 +1326,8 @@ export default function prism(pi: ExtensionAPI, timers: Timers = SYSTEM_TIMERS):
 	pi.on("tool_execution_end", (event, c) => {
 		ctx = c;
 		tools.running.delete(event.toolCallId);
+		// Tools are what change the tree: read again now rather than waiting for the poll.
+		refreshGit();
 		// A tool cut short by Esc is not a failure; the run status already says "cancelled".
 		if (event.isError && c.signal?.aborted) {
 			repaint();
