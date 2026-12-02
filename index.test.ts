@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { type TestContext, test } from "node:test";
 import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 import type { Component, TUI } from "@earendil-works/pi-tui";
-import { backgroundAnsi, colorToOklch, rgbColor, visibleWidth } from "@earendil-works/pi-tui";
+import { backgroundAnsi, rgbColor, visibleWidth } from "@earendil-works/pi-tui";
 import prism, {
 	countUntracked,
 	type EntryLike,
@@ -20,19 +20,14 @@ import prism, {
 	PrismCard,
 	paintTps,
 	parseNumstat,
-	plainBrush,
-	type ReasoningCapable,
 	type RunState,
-	rainbow,
 	readGitStatus,
 	row1,
 	row2,
 	row3,
 	type SessStats,
-	safeFg,
 	sessionStats,
 	sparkline,
-	type ThinkingLevel,
 	TIERS,
 	type Timers,
 	Tps,
@@ -40,15 +35,14 @@ import prism, {
 	tierAnsi,
 	tierOf,
 	tokEst,
-	tokenColor,
-	tonal,
 	toolSeg,
-	topThinkingLevel,
 	tpsNum,
 } from "./index.ts";
 import { type Config, DEFAULTS } from "./src/config.ts";
 import { fit, type Row, renderRows, type Seg } from "./src/segments.ts";
 import { ICONS } from "./src/text.ts";
+import { plainBrush } from "./src/theme.ts";
+import { type ReasoningCapable, rainbow, type ThinkingLevel } from "./src/thinking.ts";
 import {
 	ARROW,
 	CTX,
@@ -69,16 +63,6 @@ import {
 test("version: PRISM_VERSION is the package version", () => {
 	const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")) as { version: string };
 	assert.equal(PRISM_VERSION, pkg.version);
-});
-
-test("safeFg: falls back to muted when the theme lacks a token", () => {
-	assert.equal(safeFg(T, "accent", "x"), paint("accent", "x"));
-	assert.equal(safeFg(T, "nope" as never, "x"), paint("muted", "x"));
-});
-
-test("tokenColor: a token's concrete colour, undefined when the theme lacks it", () => {
-	assert.deepEqual(tokenColor(T, "toolPendingBg"), rgbColor(0x34, 0x38, 0x3a));
-	assert.equal(tokenColor({ ...T, colors: {} } as Theme, "toolPendingBg"), undefined);
 });
 
 test("tierOf: ten tiers with the spec's boundaries", () => {
@@ -391,46 +375,6 @@ test("sessionStats: garbage usage is ignored (zero prompt → null cache hit); i
 	assert.equal(sessionStats([], new Date(100_000).toISOString(), 1000).startMs, null);
 });
 
-test("topThinkingLevel: mirrors pi's getSupportedThinkingLevels", () => {
-	const base: ReasoningCapable = { reasoning: true };
-	assert.equal(topThinkingLevel(undefined), undefined);
-	assert.equal(topThinkingLevel({ reasoning: false, thinkingLevelMap: { max: "max" } }), undefined);
-	// xhigh and max need an explicit mapping; a null opts a level out without hiding the ones above it.
-	assert.equal(topThinkingLevel(base), "high");
-	assert.equal(topThinkingLevel({ ...base, thinkingLevelMap: { xhigh: "x", max: "m" } }), "max");
-	assert.equal(topThinkingLevel({ ...base, thinkingLevelMap: { high: null } }), "medium");
-	assert.equal(topThinkingLevel({ ...base, thinkingLevelMap: { high: null, max: "m" } }), "max");
-	assert.equal(
-		topThinkingLevel({ ...base, thinkingLevelMap: { minimal: null, low: null, medium: null, high: null } }),
-		"off",
-	);
-});
-
-test("rainbow: each character takes the nearest of seven stops, so a short label shows distinct hues", () => {
-	// ( m a x ) sample stops 0, 2, 3, 5, 6 of #c084fc #f472b6 #fb923c #facc15 #4ade80 #22d3ee #60a5fa.
-	const hues = (ap: "dark" | "light", mode: "truecolor" | "256color" = "truecolor"): string[] =>
-		[
-			...rainbow("(max)", mockTheme(ap, mode), plainBrush(mockTheme(ap, mode))).matchAll(
-				/\x1b\[38;(?:2;(\d+;\d+;\d+)|5;(\d+))m/g,
-			),
-		].map((m) => m[1] ?? `5;${m[2]}`);
-	assert.deepEqual(hues("dark"), ["192;132;252", "251;146;60", "250;204;21", "34;211;238", "96;165;250"]);
-	assert.deepEqual(hues("light"), ["124;58;237", "234;88;12", "202;138;4", "8;145;178", "37;99;235"]);
-	// Seven characters take all seven stops in order, and each closes its own colour.
-	const seven = rainbow("1234567", T, plainBrush(T));
-	assert.deepEqual(
-		[...seven.matchAll(/\x1b\[38;2;(\d+;\d+;\d+)m/g)].map((m) => m[1]),
-		["192;132;252", "244;114;182", "251;146;60", "250;204;21", "74;222;128", "34;211;238", "96;165;250"],
-	);
-	assert.equal(seven.split("\x1b[39m").length - 1, 7);
-	assert.equal(rainbow("", T, plainBrush(T)), "");
-	assert.equal(
-		plain(rainbow("(max)", mockTheme("dark", "256color"), plainBrush(mockTheme("dark", "256color")))),
-		"(max)",
-	);
-	assert.equal(hues("dark", "256color").length, 5);
-});
-
 const row1In = {
 	model: "GLM-5.4",
 	thinking: "high" as ThinkingLevel,
@@ -577,21 +521,6 @@ test("row1: the status is the first thing to go when the row narrows — the bra
 	assert.equal(at(w1(model, ctx, dir, short) - 1), head.trimEnd());
 	// Without a status there is nothing to fall back to.
 	assert.equal(row1Segs()[3]!.fallback, undefined);
-});
-
-test("tonal: a block keeps its tint's hue with 30 % of its chroma (capped), at the surface's lightness plus the lift", () => {
-	const surface = rgbColor(52, 56, 58); // dark theme's toolPendingBg
-	const amber = rgbColor(205, 154, 34);
-	const c = tonal(amber, surface, 0.035);
-	const l = colorToOklch(c);
-	const near = (a: number, b: number) => Math.abs(a - b) < 1e-9;
-	assert.equal(c.kind, "oklch");
-	assert.ok(near(l.l, colorToOklch(surface).l + 0.035));
-	assert.ok(near(l.h, colorToOklch(amber).h));
-	assert.ok(near(l.c, colorToOklch(amber).c * 0.3));
-	// A garish tint is capped, and a near-neutral one stays near-neutral.
-	assert.equal(colorToOklch(tonal(rgbColor(255, 0, 0), surface, 0)).c, 0.05);
-	assert.ok(colorToOklch(tonal(rgbColor(222, 224, 225), surface, 0)).c < 0.01);
 });
 
 /** One rendered cell with the SGR colours in force on it (`null` = the terminal's own). */

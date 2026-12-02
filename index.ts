@@ -8,13 +8,10 @@ import type {
 	Theme,
 	ThemeAppearance,
 	ThemeColor,
-	ThemeToken,
 } from "@earendil-works/pi-coding-agent";
 import type { Component, Focusable, TUI } from "@earendil-works/pi-tui";
 import {
-	backgroundAnsi,
 	type Color,
-	colorToOklch,
 	foregroundAnsi,
 	mixColors,
 	parseColor,
@@ -23,31 +20,25 @@ import {
 } from "@earendil-works/pi-tui";
 import { type Config, DEFAULTS, loadConfig } from "./src/config.ts";
 import { closed, PRI, plain, type Row, renderRows, type Seg, seg } from "./src/segments.ts";
-import { bar, cleanName, fmtDuration, fmtTokens, glyph, ICONS, type Icons, NF } from "./src/text.ts";
+import { bar, cleanName, fmtDuration, fmtTokens, ICONS, type Icons } from "./src/text.ts";
+import {
+	type Brush,
+	blockBrush,
+	FG_END,
+	type Piece,
+	plainBrush,
+	powerline,
+	safeFg,
+	tokenColor,
+	tonal,
+} from "./src/theme.ts";
+import { rainbow, type ThinkingLevel, topThinkingLevel } from "./src/thinking.ts";
 
 // pi-prism-status-bar — three-row status bar with a ten-tier tps meter for the pi coding agent.
 // Pure functions are exported for `node --test`; the default export wires them into pi.
 
 /** Kept equal to `version` in package.json by a test. */
 export const PRISM_VERSION = "0.3.0";
-
-/** `theme.fg()` throws on tokens a custom theme lacks; fall back to `muted`. All tokens used here are schema-required on pi 1.7, so this is cross-version insurance for custom themes. */
-export function safeFg(theme: Theme, token: ThemeColor, text: string): string {
-	try {
-		return theme.fg(token, text);
-	} catch {
-		return theme.fg("muted", text);
-	}
-}
-
-/** A theme token's concrete colour, or `undefined` when the theme lacks the token. */
-export function tokenColor(theme: Theme, token: ThemeToken): Color | undefined {
-	try {
-		return theme.colors[token];
-	} catch {
-		return undefined;
-	}
-}
 
 // ── Speed tiers ──────────────────────────────────────────────────────────────
 
@@ -78,9 +69,6 @@ const ULTRA_STOPS: Record<ThemeAppearance, readonly [string, string, string]> = 
 	dark: ["#60a5fa", "#a78bfa", "#c084fc"],
 	light: ["#3156cb", "#6746d2", "#9139bf"],
 };
-
-/** Closes a foreground colour only, unlike `\x1b[0m`, so tier colours compose inside a block or a bold span. */
-const FG_END = "\x1b[39m";
 
 /** The tier whose range contains `tps`; non-finite input reads as the slowest tier. */
 export function tierOf(tps: number): Tier {
@@ -412,52 +400,8 @@ export function sessionStats(entries: readonly EntryLike[], timestamp: string | 
 
 // ── Thinking level ───────────────────────────────────────────────────────────
 
-export type ThinkingLevel = ReturnType<ExtensionAPI["getThinkingLevel"]>;
-
-/** pi's thinking levels, lowest first. */
-const LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const satisfies readonly ThinkingLevel[];
-
-/** Fails to compile when pi gains a level this file does not know about. */
-export type AllLevelsListed = [Exclude<ThinkingLevel, (typeof LEVELS)[number]>] extends [never] ? true : never;
-
-/** The reasoning fields `ctx.model` carries; a structural subset, so tests can pass plain objects. */
-export interface ReasoningCapable {
-	reasoning?: boolean;
-	thinkingLevelMap?: Partial<Record<ThinkingLevel, string | null>>;
-}
-
-/**
- * The highest thinking level a model supports, or `undefined` when it does not reason. Mirrors pi's own
- * `getSupportedThinkingLevels()`: `xhigh` and `max` need an explicit mapping, and a `null` mapping opts a
- * level out. Kept here so the extension keeps pi-tui as its only runtime import.
- */
-export function topThinkingLevel(model: ReasoningCapable | undefined): ThinkingLevel | undefined {
-	if (!model?.reasoning) return undefined;
-	let top: ThinkingLevel = "off";
-	for (const level of LEVELS) {
-		const mapped = model.thinkingLevelMap?.[level];
-		if (mapped !== null && ((level !== "xhigh" && level !== "max") || mapped !== undefined)) top = level;
-	}
-	return top;
-}
-
 /** The identity block's fixed background: a dark slate that anchors the row, apart from the tinted blocks after it. Light themes get the same hue lifted. */
 const MODEL_BG: Record<ThemeAppearance, Color> = { dark: parseColor("#283447"), light: parseColor("#d0d8e5") };
-
-/** The top level's rainbow, sampled per character; deeper hues on light backgrounds. */
-const RAINBOW: Record<ThemeAppearance, readonly Color[]> = {
-	dark: ["#c084fc", "#f472b6", "#fb923c", "#facc15", "#4ade80", "#22d3ee", "#60a5fa"].map(parseColor),
-	light: ["#7c3aed", "#db2777", "#ea580c", "#ca8a04", "#16a34a", "#0891b2", "#2563eb"].map(parseColor),
-};
-
-/** `text` with each character taking the nearest rainbow stop, so `(max)` reads as five distinct hues. */
-export function rainbow(text: string, theme: Theme, brush: Brush): string {
-	const stops = RAINBOW[theme.appearance];
-	const chars = [...text];
-	return chars
-		.map((c, i) => brush.color(stops[Math.round((i * (stops.length - 1)) / Math.max(1, chars.length - 1))]!, c))
-		.join("");
-}
 
 // ── Git working tree ─────────────────────────────────────────────────────────
 
@@ -579,67 +523,6 @@ export function gitReader(run: GitRunner, repaint: () => void): GitReader {
 			current = undefined;
 		},
 	};
-}
-
-// ── Row 1 ────────────────────────────────────────────────────────────────────
-
-/**
- * How row 1 colours the pieces of a segment. A plain brush sets the foreground only. A block's brush also
- * carries the block's background on every piece it paints (the way pi-statusline styles its parts), so
- * no piece can punch a hole in the block.
- */
-export interface Brush {
-	/** `text` in a theme token's colour; `muted` when the theme lacks the token. */
-	fg(token: ThemeColor, text: string): string;
-	/** `text` in any colour: the rainbow. */
-	color(color: Color, text: string): string;
-	/** The thinking level in the theme's own level colour. */
-	level(level: ThinkingLevel, text: string): string;
-	bold(text: string): string;
-}
-
-/** Foreground colours only. */
-export function plainBrush(theme: Theme): Brush {
-	return {
-		fg: (token, text) => safeFg(theme, token, text),
-		color: (color, text) => `${foregroundAnsi(color, theme.getColorMode())}${text}${FG_END}`,
-		level: (level, text) => theme.getThinkingBorderColor(level)(text),
-		bold: (text) => theme.bold(text),
-	};
-}
-
-/** Every piece carries `bg`. The level colour reopens it around the theme's own colorizer, so the level → token map is not duplicated here. */
-function blockBrush(theme: Theme, bg: Color): Brush {
-	return {
-		fg: (token, text) => {
-			try {
-				return theme.style(text, { fg: token, bg });
-			} catch {
-				return theme.style(text, { fg: theme.colors.muted, bg });
-			}
-		},
-		color: (color, text) => theme.style(text, { fg: color, bg }),
-		level: (level, text) => `${backgroundAnsi(bg, theme.getColorMode())}${theme.getThinkingBorderColor(level)(text)}`,
-		bold: (text) => theme.bold(text),
-	};
-}
-
-/** A block background for `fg`: its hue with 30 % of its chroma, at the surface's lightness shifted by `lift` (OKLCH). */
-export function tonal(fg: Color, surface: Color, lift: number): Color {
-	const s = colorToOklch(surface);
-	const f = colorToOklch(fg);
-	return { kind: "oklch", l: s.l + lift, c: Math.min(f.c * 0.3, 0.05), h: f.h };
-}
-
-/** The powerline separator: coloured as the block it leaves, on the block it enters (or the terminal). */
-function powerline(theme: Theme, fg: Color, bg?: Color): string {
-	return theme.style(glyph(NF.powerline), { fg, ...(bg ? { bg } : {}) });
-}
-
-/** One segment's painter and constructor: a brush under the segment's tint, and the block's padding when it has one. */
-interface Piece {
-	brush: Brush;
-	make(text: string, pri: number, opts?: Omit<Seg, "text" | "w" | "pri" | "tint" | "bg">): Seg;
 }
 
 // ── Rows 1 and 3 ─────────────────────────────────────────────────────────────

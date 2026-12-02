@@ -1,0 +1,49 @@
+import type { ExtensionAPI, Theme, ThemeAppearance } from "@earendil-works/pi-coding-agent";
+import { type Color, parseColor } from "@earendil-works/pi-tui";
+import type { Brush } from "./theme.ts";
+
+// ── Thinking level ───────────────────────────────────────────────────────────
+
+export type ThinkingLevel = ReturnType<ExtensionAPI["getThinkingLevel"]>;
+
+/** pi's thinking levels, lowest first. */
+const LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const satisfies readonly ThinkingLevel[];
+
+/** Fails to compile when pi gains a level this file does not know about. */
+export type AllLevelsListed = [Exclude<ThinkingLevel, (typeof LEVELS)[number]>] extends [never] ? true : never;
+
+/** The reasoning fields `ctx.model` carries; a structural subset, so tests can pass plain objects. */
+export interface ReasoningCapable {
+	reasoning?: boolean;
+	thinkingLevelMap?: Partial<Record<ThinkingLevel, string | null>>;
+}
+
+/**
+ * The highest thinking level a model supports, or `undefined` when it does not reason. Mirrors pi's own
+ * `getSupportedThinkingLevels()`: `xhigh` and `max` need an explicit mapping, and a `null` mapping opts a
+ * level out. Kept here so the extension keeps pi-tui as its only runtime import.
+ */
+export function topThinkingLevel(model: ReasoningCapable | undefined): ThinkingLevel | undefined {
+	if (!model?.reasoning) return undefined;
+	let top: ThinkingLevel = "off";
+	for (const level of LEVELS) {
+		const mapped = model.thinkingLevelMap?.[level];
+		if (mapped !== null && ((level !== "xhigh" && level !== "max") || mapped !== undefined)) top = level;
+	}
+	return top;
+}
+
+/** The top level's rainbow, sampled per character; deeper hues on light backgrounds. */
+const RAINBOW: Record<ThemeAppearance, readonly Color[]> = {
+	dark: ["#c084fc", "#f472b6", "#fb923c", "#facc15", "#4ade80", "#22d3ee", "#60a5fa"].map(parseColor),
+	light: ["#7c3aed", "#db2777", "#ea580c", "#ca8a04", "#16a34a", "#0891b2", "#2563eb"].map(parseColor),
+};
+
+/** `text` with each character taking the nearest rainbow stop, so `(max)` reads as five distinct hues. */
+export function rainbow(text: string, theme: Theme, brush: Brush): string {
+	const stops = RAINBOW[theme.appearance];
+	const chars = [...text];
+	return chars
+		.map((c, i) => brush.color(stops[Math.round((i * (stops.length - 1)) / Math.max(1, chars.length - 1))]!, c))
+		.join("");
+}

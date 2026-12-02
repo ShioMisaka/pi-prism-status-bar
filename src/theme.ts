@@ -1,0 +1,87 @@
+import type { Theme, ThemeColor, ThemeToken } from "@earendil-works/pi-coding-agent";
+import { backgroundAnsi, type Color, colorToOklch, foregroundAnsi } from "@earendil-works/pi-tui";
+import type { Seg } from "./segments.ts";
+import { glyph, NF } from "./text.ts";
+import type { ThinkingLevel } from "./thinking.ts";
+
+/** `theme.fg()` throws on tokens a custom theme lacks; fall back to `muted`. All tokens used here are schema-required on pi 1.7, so this is cross-version insurance for custom themes. */
+export function safeFg(theme: Theme, token: ThemeColor, text: string): string {
+	try {
+		return theme.fg(token, text);
+	} catch {
+		return theme.fg("muted", text);
+	}
+}
+
+/** A theme token's concrete colour, or `undefined` when the theme lacks the token. */
+export function tokenColor(theme: Theme, token: ThemeToken): Color | undefined {
+	try {
+		return theme.colors[token];
+	} catch {
+		return undefined;
+	}
+}
+
+/** Closes a foreground colour only, unlike `\x1b[0m`, so tier colours compose inside a block or a bold span. */
+export const FG_END = "\x1b[39m";
+
+// ── Row 1 ────────────────────────────────────────────────────────────────────
+
+/**
+ * How row 1 colours the pieces of a segment. A plain brush sets the foreground only. A block's brush also
+ * carries the block's background on every piece it paints (the way pi-statusline styles its parts), so
+ * no piece can punch a hole in the block.
+ */
+export interface Brush {
+	/** `text` in a theme token's colour; `muted` when the theme lacks the token. */
+	fg(token: ThemeColor, text: string): string;
+	/** `text` in any colour: the rainbow. */
+	color(color: Color, text: string): string;
+	/** The thinking level in the theme's own level colour. */
+	level(level: ThinkingLevel, text: string): string;
+	bold(text: string): string;
+}
+
+/** Foreground colours only. */
+export function plainBrush(theme: Theme): Brush {
+	return {
+		fg: (token, text) => safeFg(theme, token, text),
+		color: (color, text) => `${foregroundAnsi(color, theme.getColorMode())}${text}${FG_END}`,
+		level: (level, text) => theme.getThinkingBorderColor(level)(text),
+		bold: (text) => theme.bold(text),
+	};
+}
+
+/** Every piece carries `bg`. The level colour reopens it around the theme's own colorizer, so the level → token map is not duplicated here. */
+export function blockBrush(theme: Theme, bg: Color): Brush {
+	return {
+		fg: (token, text) => {
+			try {
+				return theme.style(text, { fg: token, bg });
+			} catch {
+				return theme.style(text, { fg: theme.colors.muted, bg });
+			}
+		},
+		color: (color, text) => theme.style(text, { fg: color, bg }),
+		level: (level, text) => `${backgroundAnsi(bg, theme.getColorMode())}${theme.getThinkingBorderColor(level)(text)}`,
+		bold: (text) => theme.bold(text),
+	};
+}
+
+/** A block background for `fg`: its hue with 30 % of its chroma, at the surface's lightness shifted by `lift` (OKLCH). */
+export function tonal(fg: Color, surface: Color, lift: number): Color {
+	const s = colorToOklch(surface);
+	const f = colorToOklch(fg);
+	return { kind: "oklch", l: s.l + lift, c: Math.min(f.c * 0.3, 0.05), h: f.h };
+}
+
+/** The powerline separator: coloured as the block it leaves, on the block it enters (or the terminal). */
+export function powerline(theme: Theme, fg: Color, bg?: Color): string {
+	return theme.style(glyph(NF.powerline), { fg, ...(bg ? { bg } : {}) });
+}
+
+/** One segment's painter and constructor: a brush under the segment's tint, and the block's padding when it has one. */
+export interface Piece {
+	brush: Brush;
+	make(text: string, pri: number, opts?: Omit<Seg, "text" | "w" | "pri" | "tint" | "bg">): Seg;
+}
