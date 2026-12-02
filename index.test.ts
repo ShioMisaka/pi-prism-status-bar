@@ -619,7 +619,7 @@ test("row1: the top thinking level is a bold rainbow", () => {
 	assert.equal(plain(text), `${MODEL} GLM-5.4(max)`);
 });
 
-test("row1: each segment names the theme colour that tints its block", () => {
+test("row1: each segment names the theme colour it is drawn in — the block's tint, except the identity block's fixed slate", () => {
 	const tints = (pct: number | null, branch = "main" as string | null) => row1Segs({ ...row1In, pct, branch }).map((s) => s.tint);
 	assert.deepEqual(tints(13.8), ["text", "accent", "mdLink", "bashMode"]);
 	assert.deepEqual(tints(60), ["text", "warning", "mdLink", "bashMode"]);
@@ -743,7 +743,10 @@ test("row1 blocks: text, icon and padding alike sit on the block's background; s
 	const cells = coveredCells(line, "dark");
 	const blocks = blocksOf(cells);
 	assert.deepEqual(blocks.map((b) => b.text), [` ${MODEL} GLM-5.4(high) `, ` ${CTX} █░░░░░░░░░ 13.8% `, ` ${DIR} .pi `, ` ${GIT} main `]);
-	assert.equal(new Set(blocks.map((b) => b.bg)).size, 4, "each block has its own tint");
+	// Each block has its own colour, and the identity block is the one fixed colour — the slate #283447 — on which the icon and the name keep their theme colours.
+	assert.equal(new Set(blocks.map((b) => b.bg)).size, 4);
+	assert.equal(blocks[0]!.bg, "2;40;52;71");
+	assert.deepEqual(cells.slice(0, 2).map((c) => [c.ch, c.fg]), [[" ", null], [MODEL, "5;8"]]);
 	// A separator is drawn in the colour of the block it leaves, on the one it enters; the last returns to the terminal.
 	const seps = cells.filter((c) => c.ch === ARROW);
 	assert.deepEqual(seps.map((c) => [c.fg, c.bg]), [[blocks[0]!.bg, blocks[1]!.bg], [blocks[1]!.bg, blocks[2]!.bg], [blocks[2]!.bg, blocks[3]!.bg], [blocks[3]!.bg, null]]);
@@ -755,6 +758,32 @@ test("row1 blocks: text, icon and padding alike sit on the block's background; s
 		const v = row1Row(d, DEFAULTS, T);
 		assert.equal(blocksOf(coveredCells(fit(v.segs, 200, v.sep, v.tail), "variant")).length, 4);
 	}
+});
+
+test("row1 blocks: the identity block's slate follows the appearance and the colour mode; the tints still follow the theme", () => {
+	const modelBg = (ap: "dark" | "light", mode: "truecolor" | "256color"): string =>
+		blocksOf(coveredCells(renderRows([row1(row1In, DEFAULTS, mockTheme(ap, mode))], 200)[0]!, `${ap}/${mode}`))[0]!.bg;
+	const key = (r: number, g: number, b: number, mode: "truecolor" | "256color"): string => backgroundAnsi(rgbColor(r, g, b), mode).slice("\x1b[48;".length, -1);
+	assert.equal(modelBg("dark", "truecolor"), key(0x28, 0x34, 0x47, "truecolor"));
+	assert.equal(modelBg("light", "truecolor"), key(0xd0, 0xd8, 0xe5, "truecolor"));
+	assert.equal(modelBg("dark", "256color"), key(0x28, 0x34, 0x47, "256color"));
+	// The slate is the same whatever the theme paints its surface; a tinted block is not.
+	const other = { ...T, colors: { ...T.colors, toolPendingBg: rgbColor(70, 30, 90) } } as Theme;
+	const bgs = (theme: Theme): string[] => blocksOf(coveredCells(renderRows([row1(row1In, DEFAULTS, theme)], 200)[0]!, "")).map((b) => b.bg);
+	assert.deepEqual(bgs(other).slice(0, 1), bgs(T).slice(0, 1));
+	assert.notDeepEqual(bgs(other).slice(1), bgs(T).slice(1));
+});
+
+test("renderRows: a row's `lead` is a fixed prefix — counted against the width, kept when segments drop, never a row on its own", () => {
+	const row: Row = { segs: [seg("ab", 10), seg("cd", 5)], sep: " · ", lead: " " };
+	const out = renderRows([row], 8);
+	assert.equal(plain(out[0]!), " ab · cd");
+	assert.ok(out[0]!.endsWith("\x1b[0m"));
+	// One column short: the lower-priority segment goes, not the lead.
+	assert.equal(plain(renderRows([row], 7)[0]!), " ab");
+	// A lead without segments is an empty row, dropped like any other.
+	assert.deepEqual(renderRows([{ segs: [], sep: " · ", lead: " " }], 80), []);
+	assert.deepEqual(renderRows([row], 0), []);
 });
 
 test("row1 blocks: a shortened segment keeps its block, and the row still sheds segments in order", () => {
@@ -891,10 +920,13 @@ test("integration: under pi's real themes every cell of row 1's blocks carries i
 	for (const [name, mode] of [["dark", "truecolor"], ["light", "truecolor"], ["dark", "256color"]] as const) {
 		const theme = await realTheme(name, mode);
 		const note = `${name}/${mode}`;
+		const key = (hex: number): string => backgroundAnsi(rgbColor((hex >> 16) & 0xff, (hex >> 8) & 0xff, hex & 0xff), mode).slice("\x1b[48;".length, -1);
 		for (const d of [{ ...row1In, thinking: "max" as ThinkingLevel, top: true }, row1In, { ...row1In, pct: null }]) {
 			const line = renderRows([row1(d, DEFAULTS, theme)], 160)[0]!;
 			const ctx = d.pct === null ? "────────── ?" : "█░░░░░░░░░ 13.8%";
-			assert.deepEqual(blocksOf(coveredCells(line, note)).map((b) => b.text), [` ${MODEL} GLM-5.4(${d.thinking}) `, ` ${CTX} ${ctx} `, ` ${DIR} .pi `, ` ${GIT} main `], note);
+			const blocks = blocksOf(coveredCells(line, note));
+			assert.deepEqual(blocks.map((b) => b.text), [` ${MODEL} GLM-5.4(${d.thinking}) `, ` ${CTX} ${ctx} `, ` ${DIR} .pi `, ` ${GIT} main `], note);
+			assert.equal(blocks[0]!.bg, key(name === "dark" ? 0x283447 : 0xd0d8e5), `${note}: the identity block is the fixed slate`);
 			assert.equal(visibleWidth(line), w1(...row1Segs(d, PLAIN, theme)) + 2 * 4 + 1, `${note}: text + padding + separators`);
 			assert.ok(line.endsWith(`${ARROW}\x1b[39m\x1b[0m`), `${note}: closed by a separator, then everything reset`);
 			assert.equal(line.indexOf("\x1b[0m"), line.length - 4, `${note}: no full reset inside the row`);
@@ -987,6 +1019,30 @@ const rowWith = (rows: string[], re: RegExp): string => {
 	assert.ok(hit, `no row matches ${re}`);
 	return hit;
 };
+const LEAD = " "; // under blocks (the default style) rows 2 and 3 start one cell in, under row 1's first block
+
+test("wiring: under blocks every row starts one cell in — row 1 on its block's padding, rows 2 and 3 on a bare space under it; plain rows start at the edge", () => {
+	const h = harness();
+	h.fire("session_start");
+	h.fire("agent_start");
+	h.fire("tool_execution_start", { toolCallId: "t1", toolName: "bash" });
+	const rows = h.rows();
+	assert.equal(rows.length, 3);
+	// The three icons share a column: row 1's first cell carries the block's background, the others are bare.
+	assert.deepEqual(
+		rows.map((r) => cellsOf(r).slice(0, 2).map((c) => [c.ch, c.bg])),
+		[
+			[[" ", "2;40;52;71"], [MODEL, "2;40;52;71"]],
+			[[" ", null], [TOOLS, null]],
+			[[" ", null], [RUN, null]],
+		],
+	);
+	const p = harness(() => ({ piPrism: { style: "plain" } }));
+	p.fire("session_start");
+	p.fire("agent_start");
+	p.fire("tool_execution_start", { toolCallId: "t1", toolName: "bash" });
+	assert.deepEqual(p.rows().map((r) => [...plain(r)][0]), [MODEL, TOOLS, RUN]);
+});
 
 test("wiring: session_start loads settings, reports their warnings once and installs the footer (tui and enabled only)", () => {
 	const h = harness(() => ({ piPrism: { context: { warn: 999 }, style: "plain" } }));
@@ -1058,8 +1114,8 @@ test("wiring: a run drives rows, timers and status end to end", (t: TestContext)
 	h.fire("turn_start");
 	h.fire("turn_start");
 	h.fire("tool_execution_start", { toolCallId: "t1", toolName: "bash" });
-	assert.equal(rowWith(h.rows(), /bash/), `${TOOLS}  ◐ bash 0.0s`);
-	assert.equal(rowWith(h.rows(), /turns/), `${RUN}  ◐ 3.0s · turns 2`);
+	assert.equal(rowWith(h.rows(), /bash/), `${LEAD}${TOOLS}  ◐ bash 0.0s`);
+	assert.equal(rowWith(h.rows(), /turns/), `${LEAD}${RUN}  ◐ 3.0s · turns 2`);
 	// Streaming: a 200 ms spinner timer joins the 1 s one and asks for repaints.
 	h.fire("message_start", { message: { role: "assistant" } });
 	assert.deepEqual([...h.intervals.values()].map((i) => i.ms), [1000, 200]);
@@ -1075,18 +1131,18 @@ test("wiring: a run drives rows, timers and status end to end", (t: TestContext)
 	h.fire("message_end", { message: { role: "assistant", usage: { output: 100 } } });
 	assert.deepEqual([...h.intervals.values()].map((i) => i.ms), [1000]);
 	const spark = "···········▄"; // one sample: padded to the sparkline width
-	assert.equal(rowWith(h.rows(), /μ/), `${RUN}  ◐ 6.0s · turns 2 · ${spark} 50 tps · μ 50 · p95 50`);
+	assert.equal(rowWith(h.rows(), /μ/), `${LEAD}${RUN}  ◐ 6.0s · turns 2 · ${spark} 50 tps · μ 50 · p95 50`);
 	t.mock.timers.tick(2000);
 	h.fire("tool_execution_end", { toolCallId: "t1", toolName: "bash", result: "", isError: false });
-	assert.equal(rowWith(h.rows(), /bash/), `${TOOLS}  ✓ bash ×1`);
+	assert.equal(rowWith(h.rows(), /bash/), `${LEAD}${TOOLS}  ✓ bash ×1`);
 	h.fire("agent_end", { messages: [{ role: "assistant", stopReason: "stop" }] });
 	assert.equal(h.intervals.size, 0);
-	assert.equal(rowWith(h.rows(), new RegExp(`^${RUN}`)), `${RUN}  ✓ 8.0s · turns 2 · ${spark} 50 tps · μ 50 · p95 50`);
+	assert.equal(rowWith(h.rows(), new RegExp(`^${LEAD}${RUN}`)), `${LEAD}${RUN}  ✓ 8.0s · turns 2 · ${spark} 50 tps · μ 50 · p95 50`);
 	// The next run starts clean (tools and turns reset; session-wide tps statistics stay); an aborted one ends as ✗.
 	h.fire("agent_start");
 	assert.equal(h.rows().some((r) => plain(r).includes("bash")), false);
 	h.fire("agent_end", { messages: [{ role: "assistant", stopReason: "aborted" }] });
-	assert.equal(rowWith(h.rows(), new RegExp(`^${RUN}`)), `${RUN}  ✗ 0.0s · ${spark} 50 tps · μ 50 · p95 50`);
+	assert.equal(rowWith(h.rows(), new RegExp(`^${LEAD}${RUN}`)), `${LEAD}${RUN}  ✗ 0.0s · ${spark} 50 tps · μ 50 · p95 50`);
 });
 
 test("wiring: timers resume after a mid-run /prism off then on", async () => {
@@ -1134,5 +1190,5 @@ test("wiring: tps disabled → no spinner timer and no tps segment, while the re
 	h.fire("message_update", { message: { role: "assistant" }, assistantMessageEvent: { type: "text_delta", delta: "x".repeat(400) } });
 	h.fire("message_end", { message: { role: "assistant", usage: { output: 100 } } });
 	assert.deepEqual([...h.intervals.values()].map((i) => i.ms), [1000]);
-	assert.deepEqual(h.rows().map(plain), [` ${MODEL} no-model ${ARROW} ${CTX} █░░░░░░░░░ 10.0% ${ARROW} ${DIR} .pi ${ARROW}`, `${RUN}  ◐ 5.0s`]);
+	assert.deepEqual(h.rows().map(plain), [` ${MODEL} no-model ${ARROW} ${CTX} █░░░░░░░░░ 10.0% ${ARROW} ${DIR} .pi ${ARROW}`, `${LEAD}${RUN}  ◐ 5.0s`]);
 });

@@ -235,7 +235,7 @@ export interface Seg {
 	w: number;
 	pri: number;
 	sticky?: boolean;
-	/** Theme token whose colour tints this segment's block under `style: "blocks"`. */
+	/** Theme token this segment is drawn in. Under `style: "blocks"` it also tints the block's background, unless the block has a fixed colour of its own (the identity block). */
 	tint?: ThemeColor;
 	/** The block's background; set by `row1()`, read when separators are drawn. */
 	bg?: Color;
@@ -283,6 +283,8 @@ export interface Row {
 	sep: Join;
 	/** Appended after the last segment when it fits: a block's closing separator. */
 	tail?: (last: Seg) => string;
+	/** A fixed prefix before the first segment: counted against the width, never dropped. Under `blocks`, rows 2 and 3 carry one cell so their icons line up with row 1's inside its first block. */
+	lead?: string;
 }
 
 const plain = (segs: readonly Seg[], sep: string): Row => ({ segs, sep });
@@ -290,9 +292,13 @@ const plain = (segs: readonly Seg[], sep: string): Row => ({ segs, sep });
 /** A fitted line with every attribute it opened closed; empty lines are dropped. */
 const closed = (line: string): string[] => (line ? [`${line}\x1b[0m`] : []);
 
-/** Fits each row to `width` and drops empty lines. */
+/** Fits each row to `width` less its `lead`, and drops empty lines (a lead alone never makes a row). */
 export function renderRows(rows: readonly Row[], width: number): string[] {
-	return rows.flatMap((r) => closed(fit(r.segs, width, r.sep, r.tail)));
+	return rows.flatMap((r) => {
+		const lead = r.lead ?? "";
+		const body = fit(r.segs, Math.max(0, width - visibleWidth(lead)), r.sep, r.tail);
+		return closed(body ? lead + body : "");
+	});
 }
 
 // ── Speed tiers ──────────────────────────────────────────────────────────────
@@ -682,6 +688,9 @@ export function topThinkingLevel(model: ReasoningCapable | undefined): ThinkingL
 	return top;
 }
 
+/** The identity block's fixed background: a dark slate that anchors the row, apart from the tinted blocks after it. Light themes get the same hue lifted. */
+const MODEL_BG: Record<ThemeAppearance, Color> = { dark: parseColor("#283447"), light: parseColor("#d0d8e5") };
+
 /** The top level's rainbow, sampled per character; deeper hues on light backgrounds. */
 const RAINBOW: Record<ThemeAppearance, readonly Color[]> = {
 	dark: ["#c084fc", "#f472b6", "#fb923c", "#facc15", "#4ade80", "#22d3ee", "#60a5fa"].map(parseColor),
@@ -799,8 +808,9 @@ function ctxSeg(pct: number | null, cfg: Config, icon: string, piece: (tint: The
 
 /**
  * Identity row: model (+thinking level), context bar, directory, git branch. `top` marks the model's highest
- * thinking level. Under `style: "blocks"` each segment sits on a tonal block and powerline separators join
- * them; `ascii` icons and themes without the surface colour render plain.
+ * thinking level. Under `style: "blocks"` each segment sits on a block — tinted from its token, the identity
+ * block on its fixed slate — and powerline separators join them; the first block's padding is the column the
+ * rows below lead with (`Row.lead`). `ascii` icons and themes without the surface colour render plain.
  */
 export function row1(
 	d: { model: string; thinking: ThinkingLevel | undefined; top: boolean; pct: number | null; cwd: string; home: string; branch: string | null },
@@ -810,19 +820,20 @@ export function row1(
 	const icons = ICONS[cfg.icons];
 	const surface = cfg.style === "blocks" && cfg.icons !== "ascii" ? tokenColor(theme, "toolPendingBg") : undefined;
 	const lift = theme.appearance === "dark" ? 0.035 : -0.035;
-	const piece = (tint: ThemeColor): Piece => {
+	const piece = (tint: ThemeColor, own?: Color): Piece => {
 		const fg = surface ? tokenColor(theme, tint) : undefined;
-		const bg = fg && surface ? tonal(fg, surface, lift) : undefined;
+		// A block's background: its own fixed colour when it has one, else a tint of the surface.
+		const bg = surface ? (own ?? (fg ? tonal(fg, surface, lift) : undefined)) : undefined;
 		const brush = bg ? blockBrush(theme, bg) : plainBrush(theme);
 		const pad = bg ? theme.style(" ", { bg }) : "";
 		const make = (text: string, pri: number, opts: Omit<Seg, "text" | "w" | "pri" | "tint" | "bg"> = {}): Seg =>
 			seg(`${pad}${text}${pad}`, pri, { tint, ...(bg ? { bg } : {}), ...opts });
 		return { brush, make };
 	};
-	const model = piece("text");
+	const model = piece("text", MODEL_BG[theme.appearance]);
 	const level = d.thinking ? (d.top ? model.brush.bold(rainbow(`(${d.thinking})`, theme, model.brush)) : model.brush.level(d.thinking, `(${d.thinking})`)) : "";
 	const modelIcon = icons.model ? model.brush.fg("muted", `${icons.model} `) : "";
-	// Tinted by `text`, so the identity block stays neutral and distinct from the context block's accent tint.
+	// Drawn in `text` on the fixed slate, so the identity block stays neutral and distinct from the context block's accent tint.
 	const segs = [model.make(`${modelIcon}${model.brush.bold(model.brush.fg("text", d.model))}${level}`, PRI.model, { sticky: true })];
 	segs.push(ctxSeg(d.pct, cfg, icons.ctx, piece));
 	const dir = piece("mdLink");
@@ -1077,11 +1088,13 @@ export default function prism(pi: ExtensionAPI, timers: Timers = SYSTEM_TIMERS):
 				cfg,
 				host.theme,
 			);
+			// Under blocks, row 1's first cell is the model block's padding; the rows below start there too, so every icon sits in one column.
+			const below = (segs: Seg[], sep: string): Row => ({ segs, sep, ...(identity.tail ? { lead: " " } : {}) });
 			return renderRows(
 				[
 					identity,
-					plain(row2(tools, cfg, host.theme, now), " · "),
-					plain(row3({ run, cacheHit: sessNow?.cacheHit ?? null, sess: sessNow, tps: tpsView() }, cfg, host.theme, now, spin), " · "),
+					below(row2(tools, cfg, host.theme, now), " · "),
+					below(row3({ run, cacheHit: sessNow?.cacheHit ?? null, sess: sessNow, tps: tpsView() }, cfg, host.theme, now, spin), " · "),
 				],
 				width,
 			);
