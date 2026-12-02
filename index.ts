@@ -1,4 +1,3 @@
-import { homedir } from "node:os";
 import type {
 	ExtensionAPI,
 	ExtensionContext,
@@ -6,20 +5,15 @@ import type {
 	Theme,
 } from "@earendil-works/pi-coding-agent";
 import type { TUI } from "@earendil-works/pi-tui";
-import { truncateToWidth } from "@earendil-works/pi-tui";
 import { PrismCard } from "./src/card.ts";
 import { type Config, DEFAULTS, loadConfig } from "./src/config.ts";
+import { type FooterHost, footerLines } from "./src/footer.ts";
 import { GIT_POLL_MS, type GitRunner, gitReader, SYSTEM_GIT } from "./src/git.ts";
-import { row1 } from "./src/rows/row1.ts";
-import { row2 } from "./src/rows/row2.ts";
-import { row3 } from "./src/rows/row3.ts";
-import { newRun, type TpsView } from "./src/rows/state.ts";
+import { newRun } from "./src/rows/state.ts";
 import { Tps } from "./src/sampler.ts";
-import { closed, type Row, renderRows, type Seg } from "./src/segments.ts";
 import { type SessStats, sessionStats } from "./src/session.ts";
 import { fmtTps } from "./src/speed.ts";
 import { cleanName } from "./src/text.ts";
-import { topThinkingLevel } from "./src/thinking.ts";
 import { SYSTEM_TIMERS, type Timers } from "./src/timers.ts";
 import { newToolState } from "./src/tools.ts";
 
@@ -30,13 +24,6 @@ import { newToolState } from "./src/tools.ts";
 export const PRISM_VERSION = "0.3.0";
 
 // ── Extension entry ──────────────────────────────────────────────────────────
-
-/** Everything the footer reads from its host on every render. */
-interface FooterHost {
-	tui: TUI;
-	theme: Theme;
-	footerData: ReadonlyFooterDataProvider;
-}
 
 /** Settings warnings are merged into one notification; long lists are summarized so the toast stays readable. */
 function notifyWarnings(c: ExtensionContext, warnings: readonly string[]): void {
@@ -99,21 +86,6 @@ export default function prism(pi: ExtensionAPI, timers: Timers = SYSTEM_TIMERS, 
 		return sess.stats;
 	};
 
-	const tpsView = (): TpsView | null => {
-		if (!cfg.tps.enabled) return null;
-		const now = Date.now();
-		const s = tps.stats(now);
-		return {
-			streaming: tps.streaming,
-			live: tps.live(now),
-			spark: tps.spark,
-			avg: s.avg,
-			mu: s.mu,
-			p95: s.p95,
-			peak: tps.peak,
-		};
-	};
-
 	/** pi's own branch lookup says null outside a repository: nothing to read there, and the old status goes. */
 	const refreshGit = (): void => {
 		if (!host || !ctx) return;
@@ -121,53 +93,14 @@ export default function prism(pi: ExtensionAPI, timers: Timers = SYSTEM_TIMERS, 
 		else reader.refresh(ctx.cwd);
 	};
 
-	const lines = (width: number): string[] => {
-		if (!ctx || !host) return [];
-		try {
-			const cu = ctx.getContextUsage();
-			const now = Date.now();
-			const sessNow = sessionStatsCached();
-			const top = ctx.thinkingLevel === undefined ? false : ctx.thinkingLevel === topThinkingLevel(ctx.model);
-			const identity = row1(
-				{
-					model: cleanName(ctx.model?.name || ctx.model?.id || "no-model"),
-					// A model without reasoning always reports `off`; the level is noise there, so it is not shown.
-					thinking: ctx.model?.reasoning ? ctx.thinkingLevel : undefined,
-					top,
-					pct: cu?.percent ?? null,
-					cwd: ctx.cwd,
-					home: homedir(),
-					branch: host.footerData.getGitBranch(),
-					status: reader.for(ctx.cwd),
-				},
-				cfg,
-				host.theme,
-			);
-			// Under blocks, row 1's first cell is the model block's padding; the rows below start there too, so every icon sits in one column.
-			const below = (segs: Seg[], sep: string): Row => ({ segs, sep, ...(identity.tail ? { lead: " " } : {}) });
-			return renderRows(
-				[
-					identity,
-					below(row2(tools, cfg, host.theme, now), " · "),
-					below(
-						row3(
-							{ run, cacheHit: sessNow?.cacheHit ?? null, sess: sessNow, tps: tpsView() },
-							cfg,
-							host.theme,
-							now,
-							spin,
-						),
-						" · ",
-					),
-				],
-				width,
-			);
-		} catch (error) {
-			// A footer must never take the editor down with it: one readable line beats a throwing render.
-			const message = cleanName(error instanceof Error ? error.message : String(error));
-			return closed(truncateToWidth(`prism: render failed (${message})`, Math.max(0, width), "…"));
-		}
-	};
+	const lines = (width: number): string[] =>
+		ctx && host
+			? footerLines(
+					width,
+					{ ctx, host, cfg, run, tools, tps, git: reader, spin, sess: sessionStatsCached },
+					Date.now(),
+				)
+			: [];
 
 	// The `theme` argument is pi's live Proxy (always the current theme); caches elsewhere key on appearance/color mode, never on identity.
 	const factory = (tui: TUI, theme: Theme, footerData: ReadonlyFooterDataProvider) => {
