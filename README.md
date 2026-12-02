@@ -1,0 +1,89 @@
+# pi-prism-status-bar
+
+A three-row status bar for the [pi](https://pi.dev) coding agent: identity, this run's tools, and runtime stats — with a self-measured **tokens-per-second meter colored across ten speed tiers**.
+
+```
+ GLM-5.4(high) 󰆼 █░░░░░░░░░ 13.8% 󰉋 .pi  main
+󱁤  ✓ bash ×16 · ✓ web-search-prime_web_search_prime ×1 · ✗ bash ×1 · ◐ read 3s
+󰐰  ✓ 3m 24s · cache 98% · turns 13 · 󰥔 2h 32m · 󱁤 84 · 󰊄 3.9M ·  ▃█▂▃▄▄▆▁▁█▆▂ 96 tps · μ 94 · p95 115
+```
+
+While a reply streams, the tps segment becomes a live gauge: `⠹ ▕███████▋···▏ 47 tps` (`⠹ ▕···········▏ -- tps` until the first token arrives).
+
+## Install
+
+```bash
+pi install npm:pi-prism-status-bar
+```
+
+Requires pi ≥ 1.7 (verified on 1.7.0) and a [Nerd Font](https://www.nerdfonts.com/) for the default icons (or set `"icons": "ascii"`). Do not enable another footer extension at the same time (pi-statusline, pi-footer, …) — the last one to call `setFooter` wins.
+
+## What it shows
+
+| Row | Contents |
+|---|---|
+| 1 Identity | model, thinking level (theme gradient), context bar + % (accent → warning → error at `warn` / `danger`), working directory, git branch |
+| 2 Tools | this run's tool calls grouped by name and outcome (`✓` / `✗` / `◐` with elapsed), folded to `+N` beyond `maxGroups`; a tool cut short by Esc is not counted as a failure |
+| 3 Runtime | run status and elapsed, last-turn cache hit rate, LLM turns, session duration, session tool calls, session tokens, tps |
+
+On narrow terminals each row drops its least important segments first; nothing ever wraps.
+
+## Speed tiers
+
+| tps | Tier | Color (dark / light) |
+|---|---|---|
+| 0–39 | Slow | `#ff6b57` / `#d8482f` |
+| 40–69 | Moderate | `#f5b944` / `#b6791a` |
+| 70–149 | Smooth | `#3ecf8e` / `#0f9d6c` |
+| 150–199 | Brisk | `#2dd4bf` / `#087d74` |
+| 200–299 | Fast | `#38bdf8` / `#0875a8` |
+| 300–499 | Rapid | `#6d9fff` / `#405fd0` |
+| 500–799 | Very fast | `#9b8cff` / `#6249c6` |
+| 800–999 | Extreme | `#bb86fc` / `#8042bd` |
+| 1000–1999 | Hyper | `#d88cff` / `#9638a8` |
+| ≥ 2000 | Ultra | gradient `#60a5fa → #a78bfa → #c084fc` with `✦` (truecolor only; solid fallback otherwise) |
+
+The variant follows the theme's appearance, so colors stay readable on light backgrounds.
+
+## Configure
+
+Settings live under `piPrism` in `~/.pi/agent/settings.json` (or a project `.pi/settings.json`). Every key is optional; invalid values fall back to the default and are reported once.
+
+```json
+{
+  "piPrism": {
+    "enabled": true,
+    "icons": "nerd",
+    "context": { "warn": 50, "danger": 80, "barWidth": 10 },
+    "cache": { "good": 80, "ok": 50 },
+    "tools": { "maxGroups": 4 },
+    "tps": { "enabled": true, "sparkline": 12, "gauge": 11 }
+  }
+}
+```
+
+| Key | Default | Range | Meaning |
+|---|---|---|---|
+| `enabled` | `true` | boolean | `false` restores pi's footer |
+| `icons` | `"nerd"` | `"nerd"` \| `"ascii"` | `ascii` needs no Nerd Font |
+| `context.warn` / `context.danger` | 50 / 80 | 0–100 | context bar color thresholds (%) |
+| `context.barWidth` | 10 | 3–20 | context bar cells |
+| `cache.good` / `cache.ok` | 80 / 50 | 0–100 | cache hit color thresholds (%) |
+| `tools.maxGroups` | 4 | 1–10 | groups shown before `+N` |
+| `tps.enabled` | `true` | boolean | disables measurement and the tps segment |
+| `tps.sparkline` | 12 | 4–24 | sparkline bars |
+| `tps.gauge` | 11 | 5–20 | live gauge cells |
+
+## Commands
+
+- `/prism` — config summary, the speed tiers in their real colors, and current avg / μ / p95 (any key closes)
+- `/prism on` / `/prism off` — show / restore pi's footer (current session only; not written back to settings)
+- `/prism reload` — re-read settings (restarts the speed sampler, so avg / μ / p95 start over)
+
+## How tps is measured
+
+Per assistant message, from the **first streamed delta** (so time-to-first-token does not count), text, thinking and tool-call deltas are counted as `chars / 4` tokens while streaming, and the provider's `usage.output` replaces the estimate when the message ends. Messages shorter than 0.1 s are not sampled. `avg` is the rolling 60 s window, `μ` and `p95` are session-wide. The live gauge scales to the session peak with a floor of 40 tps.
+
+## License
+
+MIT. The tokens-per-second algorithm follows [vskrch/pi-tps-meter](https://github.com/vskrch/pi-tps-meter) (MIT).
