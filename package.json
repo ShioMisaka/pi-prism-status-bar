@@ -9,7 +9,7 @@
   "files": ["index.ts", "src", "README.md", "README_zh.md", "CHANGELOG.md", "LICENSE"],
   "scripts": {
     "check": "tsc -p tsconfig.json --noEmit",
-    "test": "node --experimental-strip-types --test index.test.ts \"test/**/*.test.ts\"",
+    "test": "node --experimental-strip-types --test \"test/**/*.test.ts\"",
     "lint": "biome ci .",
     "format": "biome check --write ."
   },

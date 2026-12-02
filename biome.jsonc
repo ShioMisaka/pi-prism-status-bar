@@ -24,5 +24,5 @@
 		"indentWidth": 3,
 		"lineWidth": 120
 	},
-	"files": { "includes": ["index.ts", "index.test.ts", "src/**/*.ts", "test/**/*.ts", "!node_modules"] }
+	"files": { "includes": ["index.ts", "src/**/*.ts", "test/**/*.ts", "!node_modules"] }
 }

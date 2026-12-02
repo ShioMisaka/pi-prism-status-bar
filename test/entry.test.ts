@@ -1,149 +1,18 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { type TestContext, test } from "node:test";
-import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
-import type { TUI } from "@earendil-works/pi-tui";
-import prism, { PRISM_VERSION, type Timers } from "./index.ts";
-import { GIT_POLL_MS, type GitRunner } from "./src/git.ts";
-import type { EntryLike } from "./src/session.ts";
-import type { ReasoningCapable, ThinkingLevel } from "./src/thinking.ts";
-import { blocksOf, cellsOf, coveredCells } from "./test/support/cells.ts";
-import { ARROW, CTX, DIR, GIT, MODEL, plain, RUN, T, TOOLS } from "./test/support/theme.ts";
+import { PRISM_VERSION } from "../index.ts";
+import { GIT_POLL_MS } from "../src/git.ts";
+import { blocksOf, cellsOf, coveredCells } from "./support/cells.ts";
+import { harness, LEAD, rowWith } from "./support/harness.ts";
+import { ARROW, CTX, DIR, GIT, MODEL, plain, RUN, TOOLS } from "./support/theme.ts";
 
 test("version: PRISM_VERSION is the package version", () => {
-	const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")) as { version: string };
+	const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
 	assert.equal(PRISM_VERSION, pkg.version);
 });
 
 // ── Extension entry: the event → state → render contract ─────────────────────
-
-/** Drives the entry the way pi does: registered handlers fire by name against a fake context, timers are manual, git is scripted. */
-function harness(settings: () => unknown = () => ({}), options: { branch?: string | null } = {}) {
-	const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
-	const commands = new Map<string, { handler: (args: string, ctx: unknown) => Promise<void> }>();
-	const intervals = new Map<unknown, { fn: () => void; ms: number }>();
-	const renders = { n: 0 };
-	const toasts: [string, string][] = [];
-	const session = { id: "s1", leaf: null as string | null, entries: [] as EntryLike[] };
-	type Footer = { render(width: number): string[]; dispose(): void };
-	let footer: Footer | undefined;
-	const tui = {
-		requestRender: () => {
-			renders.n++;
-		},
-	} as unknown as TUI;
-	let branch: string | null = options.branch ?? null;
-	const branchCbs = new Set<() => void>();
-	const gitCalls: [string[], string][] = [];
-	let gitReply: GitRunner = async () => null;
-	const git: GitRunner = (args, cwd) => {
-		gitCalls.push([args, cwd]);
-		return gitReply(args, cwd);
-	};
-	const timers: Timers = {
-		setInterval: (fn, ms) => {
-			const handle = { fn, ms };
-			intervals.set(handle, handle);
-			return handle;
-		},
-		clearInterval: (handle) => {
-			intervals.delete(handle);
-		},
-	};
-	const ctx = {
-		mode: "tui",
-		cwd: "/home/me/.pi",
-		model: undefined as (ReasoningCapable & { id?: string; name?: string }) | undefined,
-		thinkingLevel: undefined as ThinkingLevel | undefined,
-		getContextUsage: (): { tokens: number; contextWindow: number; percent: number | null } => ({
-			tokens: 0,
-			contextWindow: 0,
-			percent: 10,
-		}),
-		sessionManager: {
-			getSessionId: () => session.id,
-			getLeafId: () => session.leaf,
-			getEntries: () => session.entries,
-			getHeader: () => undefined,
-		},
-		ui: {
-			setFooter: (
-				f:
-					| ((
-							tui: TUI,
-							theme: Theme,
-							data: { getGitBranch(): string | null; onBranchChange(cb: () => void): () => void },
-					  ) => Footer)
-					| undefined,
-			) => {
-				footer?.dispose();
-				footer = f?.(tui, T, {
-					getGitBranch: () => branch,
-					onBranchChange: (cb: () => void) => {
-						branchCbs.add(cb);
-						return () => branchCbs.delete(cb);
-					},
-				});
-			},
-			notify: (message: string, level: string) => {
-				toasts.push([message, level]);
-			},
-			custom: async () => {},
-		},
-	};
-	prism(
-		{
-			on: (name: string, handler: (event: unknown, ctx: unknown) => unknown) => {
-				handlers.set(name, handler);
-				return () => {};
-			},
-			registerCommand: (name: string, options: { handler: (args: string, ctx: unknown) => Promise<void> }) => {
-				commands.set(name, options);
-			},
-			getSettings: () => settings(),
-		} as unknown as ExtensionAPI,
-		timers,
-		git,
-	);
-	const fire = (name: string, event: unknown = {}): void => {
-		handlers.get(name)!(event, ctx);
-	};
-	return {
-		ctx,
-		session,
-		intervals,
-		renders,
-		toasts,
-		fire,
-		prism: () => commands.get("prism")!.handler,
-		footer: () => footer,
-		rows: () => footer!.render(300),
-		tick: (ms: number) => {
-			for (const i of intervals.values()) if (i.ms === ms) i.fn();
-		},
-		setBranch: (b: string | null) => {
-			branch = b;
-		},
-		branchChange: () => {
-			for (const cb of branchCbs) cb();
-		},
-		branchCbs,
-		gitCalls,
-		/** Scripts what the next git runs return, by args. */
-		reply: (r: GitRunner) => {
-			gitReply = r;
-		},
-		/** Lets every pending read land (the chain is microtasks only). */
-		settle: () => new Promise<void>((r) => setImmediate(r)),
-	};
-}
-
-const rowWith = (rows: string[], re: RegExp): string => {
-	const hit = rows.map(plain).find((r) => re.test(r));
-	assert.ok(hit, `no row matches ${re}`);
-	return hit;
-};
-const LEAD = " "; // under blocks (the default style) rows 2 and 3 start one cell in, under row 1's first block
 
 test("wiring: under blocks every row starts one cell in — row 1 on its block's padding, rows 2 and 3 on a bare space under it; plain rows start at the edge", () => {
 	const h = harness();

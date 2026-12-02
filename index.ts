@@ -20,6 +20,7 @@ import { type SessStats, sessionStats } from "./src/session.ts";
 import { fmtTps } from "./src/speed.ts";
 import { cleanName } from "./src/text.ts";
 import { topThinkingLevel } from "./src/thinking.ts";
+import { SYSTEM_TIMERS, type Timers } from "./src/timers.ts";
 import { newToolState } from "./src/tools.ts";
 
 // pi-prism-status-bar — three-row status bar with a ten-tier tps meter for the pi coding agent.
@@ -36,21 +37,6 @@ interface FooterHost {
 	theme: Theme;
 	footerData: ReadonlyFooterDataProvider;
 }
-
-/** Interval functions; substitutable so tests can drive the footer's ticks deterministically. */
-export interface Timers {
-	setInterval(fn: () => void, ms: number): unknown;
-	clearInterval(handle: unknown): void;
-}
-
-const SYSTEM_TIMERS: Timers = {
-	setInterval: (fn, ms) => {
-		const handle = setInterval(fn, ms);
-		handle.unref();
-		return handle;
-	},
-	clearInterval: (handle) => clearInterval(handle as ReturnType<typeof setInterval>),
-};
 
 /** Settings warnings are merged into one notification; long lists are summarized so the toast stays readable. */
 function notifyWarnings(c: ExtensionContext, warnings: readonly string[]): void {

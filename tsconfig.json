@@ -14,5 +14,5 @@
     "verbatimModuleSyntax": true,
     "skipLibCheck": true
   },
-  "include": ["index.ts", "index.test.ts", "src", "test"]
+  "include": ["index.ts", "src", "test"]
 }
