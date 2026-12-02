@@ -144,7 +144,7 @@ export function bar(frac: number, width: number, icons: "nerd" | "ascii"): strin
 	return on.repeat(filled) + off.repeat(width - filled);
 }
 
-/** `theme.fg()` throws on tokens a custom theme lacks; fall back to `muted`. */
+/** `theme.fg()` throws on tokens a custom theme lacks; fall back to `muted`. Canonical tokens (`text`, `success`, …) are schema-required, so this matters for the extended set (`mdLink`, `bashMode`, thinking levels). */
 export function safeFg(theme: Theme, token: ThemeColor, text: string): string {
 	try {
 		return theme.fg(token, text);
@@ -563,6 +563,8 @@ export function newRun(): RunState {
 
 /** Everything row 3 needs from the sampler for one render. */
 export interface TpsView {
+	/** A message is streaming (spinner shown; `--` until the first delta arrives). */
+	streaming: boolean;
 	live: number | null;
 	spark: readonly number[];
 	avg: number;
@@ -610,22 +612,25 @@ export function row2(t: ToolState, cfg: Config, theme: Theme, now: number): Seg[
 	return s ? [s] : [];
 }
 
-/** TPS segment: live `⠹ ▕███···▏ 47 tps`, or sparkline + avg · μ · p95 with the drop chain from the spec. */
+/** TPS segment: live `⠹ ▕███···▏ 47 tps` (`-- tps` before the first token), or sparkline + avg · μ · p95 with the spec's drop chain. */
 export function tpsSeg(v: TpsView | null, cfg: Config, theme: Theme, spin: number): Seg | undefined {
 	if (!v) return undefined;
 	const unit = theme.fg("dim", "tps");
-	if (v.live !== null) {
+	if (v.streaming) {
 		const s = theme.fg("accent", SPIN[spin % SPIN.length]!);
-		const num = `${tpsNum(v.live, theme)} ${unit}`;
-		return seg(`${s} ${gauge(v.live, cfg.tps.gauge, v.peak, theme)} ${num}`, 46, { fallback: () => seg(`${s} ${num}`, 54) });
+		// Before the first delta there is no rate yet: show `--` over an empty gauge instead of a red `0 tps`.
+		const num = `${v.live === null ? theme.fg("dim", "--") : tpsNum(v.live, theme)} ${unit}`;
+		return seg(`${s} ${gauge(v.live ?? 0, cfg.tps.gauge, v.peak, theme)} ${num}`, 46, { fallback: () => seg(`${s} ${num}`, 54) });
 	}
 	if (v.avg <= 0 && v.mu <= 0) return undefined;
 	const sep = theme.fg("dim", " · ");
+	const stats = `${theme.fg("dim", "μ ")}${tpsNum(v.mu, theme)}${sep}${theme.fg("dim", "p95 ")}${tpsNum(v.p95, theme)}`;
+	const spark = sparkline(v.spark, cfg.tps.sparkline, theme);
+	// Once the 60 s window has drained there is no current speed worth quoting: sparkline + all-time stats only.
+	if (v.avg <= 0) return seg(`${spark} ${stats}`, 46, { fallback: () => seg(stats, 54) });
 	const plainTps = `${tpsNum(v.avg, theme)} ${unit}`;
-	const mid = `${plainTps}${sep}${theme.fg("dim", "μ ")}${tpsNum(v.mu, theme)}${sep}${theme.fg("dim", "p95 ")}${tpsNum(v.p95, theme)}`;
-	return seg(`${sparkline(v.spark, cfg.tps.sparkline, theme)} ${mid}`, 46, {
-		fallback: () => seg(mid, 54, { fallback: () => seg(plainTps, 90) }),
-	});
+	const mid = `${plainTps}${sep}${stats}`;
+	return seg(`${spark} ${mid}`, 46, { fallback: () => seg(mid, 54, { fallback: () => seg(plainTps, 90) }) });
 }
 
 /** Runtime: status + elapsed, cache hit, turns, session duration, session tools, session tokens, tps. */

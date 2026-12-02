@@ -476,7 +476,7 @@ test("row2: wraps toolSeg; empty when no tools", () => {
 
 const run3: RunState = { status: "done", startMs: 0, endMs: 204_000, turns: 13 };
 const sess3: SessStats = { startMs: 1_000_000 - 2 * 3_600_000 - 32 * 60_000, toolCalls: 84, tokens: 3_900_000, cacheHit: 98 };
-const tps3: TpsView = { live: null, spark: [40, 42, 45], avg: 96, mu: 94, p95: 115, peak: 96 };
+const tps3: TpsView = { streaming: false, live: null, spark: [40, 42, 45], avg: 96, mu: 94, p95: 115, peak: 96 };
 
 test("row3: full render and the spec's drop order", () => {
 	const r = row3({ run: run3, cacheHit: 98, sess: sess3, tps: tps3 }, DEFAULTS, T, 1_000_000, 0);
@@ -499,13 +499,31 @@ test("row3: full render and the spec's drop order", () => {
 
 test("row3: idle shows only the row icon; live tps shows spinner + gauge; tps null → no tps segment; ascii", () => {
 	assert.deepEqual(row3({ run: newRun(), cacheHit: null, sess: null, tps: null }, DEFAULTS, T, 0, 0).map((s) => plain(s.text)), ["󰐰"]);
-	const live = row3({ run: { ...newRun(), status: "running", startMs: 0 }, cacheHit: null, sess: null, tps: { live: 20, spark: [], avg: 0, mu: 0, p95: 0, peak: 0 } }, DEFAULTS, T, 0, 3);
+	const live = row3({ run: { ...newRun(), status: "running", startMs: 0 }, cacheHit: null, sess: null, tps: { streaming: true, live: 20, spark: [], avg: 0, mu: 0, p95: 0, peak: 0 } }, DEFAULTS, T, 0, 3);
 	assert.equal(plain(live[1]!.text), "⠸ ▕█████▌·····▏ 20 tps");
 	assert.equal(plain(live[1]!.fallback!()!.text), "⠸ 20 tps");
-	const noSamples = row3({ run: newRun(), cacheHit: null, sess: null, tps: { live: null, spark: [], avg: 0, mu: 0, p95: 0, peak: 0 } }, DEFAULTS, T, 0, 0);
+	const noSamples = row3({ run: newRun(), cacheHit: null, sess: null, tps: { streaming: false, live: null, spark: [], avg: 0, mu: 0, p95: 0, peak: 0 } }, DEFAULTS, T, 0, 0);
 	assert.equal(noSamples.length, 1);
 	const ascii = row3({ run: { ...run3, turns: 1 }, cacheHit: 98, sess: { ...sess3, startMs: 0 }, tps: null }, { ...DEFAULTS, icons: "ascii" }, T, 0, 0);
 	assert.equal(plain(fit(ascii, 999, " · ")), "✓ 3m 24s · cache 98% · turns 1 · up 0.0s · tools 84 · tok 3.9M");
+});
+
+test("row3: TTFT shows the spinner over an empty gauge with `--`; a drained 60 s window drops the avg number; cancelled → ✗", () => {
+	const ttft = row3({ run: { ...newRun(), status: "running" }, cacheHit: null, sess: null, tps: { streaming: true, live: null, spark: [], avg: 0, mu: 0, p95: 0, peak: 0 } }, DEFAULTS, T, 0, 3);
+	assert.equal(plain(ttft[1]!.text), "⠸ ▕···········▏ -- tps");
+	assert.equal(plain(ttft[1]!.fallback!()!.text), "⠸ -- tps");
+	const drained = row3({ run: newRun(), cacheHit: null, sess: null, tps: { streaming: false, live: null, spark: [40, 42], avg: 0, mu: 94, p95: 115, peak: 96 } }, DEFAULTS, T, 0, 0);
+	assert.equal(plain(drained[1]!.text), "··········▁█ μ 94 · p95 115");
+	assert.equal(plain(drained[1]!.fallback!()!.text), "μ 94 · p95 115");
+	assert.equal(drained[1]!.fallback!()!.fallback, undefined);
+	assert.deepEqual(row3({ run: { ...newRun(), status: "cancelled", endMs: 1500 }, cacheHit: null, sess: null, tps: null }, DEFAULTS, T, 0, 0).map((s) => plain(s.text)), ["󰐰  ✗ 1.5s"]);
+});
+
+test("row1: thresholds are inclusive at warn and danger", () => {
+	assert.ok(row1({ ...row1In, pct: 50 }, DEFAULTS, T)[1]!.text.includes("\x1b[38;5;3m"));
+	assert.ok(row1({ ...row1In, pct: 49.9 }, DEFAULTS, T)[1]!.text.includes("\x1b[38;5;13m"));
+	assert.ok(row1({ ...row1In, pct: 80 }, DEFAULTS, T)[1]!.text.includes("\x1b[38;5;1m"));
+	assert.ok(row1({ ...row1In, pct: 79.9 }, DEFAULTS, T)[1]!.text.includes("\x1b[38;5;3m"));
 });
 
 test("renderRows: drops empty lines", () => {
