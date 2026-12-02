@@ -5,102 +5,30 @@ import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 import type { Component, TUI } from "@earendil-works/pi-tui";
 import { backgroundAnsi, rgbColor, visibleWidth } from "@earendil-works/pi-tui";
 import prism, {
-	countUntracked,
-	GIT_POLL_MS,
-	type GitRunner,
-	type GitStatus,
 	gitStatusText,
 	newRun,
-	newToolState,
 	PRISM_VERSION,
 	PrismCard,
-	parseNumstat,
 	type RunState,
-	readGitStatus,
 	row1,
 	row2,
 	row3,
 	type Timers,
 	type TpsView,
-	toolSeg,
 } from "./index.ts";
 import { type Config, DEFAULTS } from "./src/config.ts";
+import { GIT_POLL_MS, type GitRunner, type GitStatus } from "./src/git.ts";
 import { fit, type Row, renderRows, type Seg } from "./src/segments.ts";
 import type { EntryLike, SessStats } from "./src/session.ts";
-import { ICONS } from "./src/text.ts";
 import { plainBrush } from "./src/theme.ts";
 import { type ReasoningCapable, rainbow, type ThinkingLevel } from "./src/thinking.ts";
+import { newToolState } from "./src/tools.ts";
+import { toolFixture } from "./test/support/fixtures.ts";
 import { ARROW, CTX, DIR, GIT, MODEL, mockTheme, paint, plain, RUN, T, TOK, TOOLS, UP } from "./test/support/theme.ts";
 
 test("version: PRISM_VERSION is the package version", () => {
 	const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")) as { version: string };
 	assert.equal(PRISM_VERSION, pkg.version);
-});
-
-function toolFixture() {
-	const t = newToolState();
-	const add = (name: string, failed: boolean, n = 1) => {
-		const key = `${failed ? "✗" : "✓"}${name}`;
-		for (let i = 0; i < n; i++) {
-			const g = t.done.get(key);
-			if (g) g.n++;
-			else t.done.set(key, { name, failed, n: 1 });
-		}
-	};
-	add("bash", false, 2);
-	add("web-search-prime_web_search_prime", false, 1);
-	add("bash", true, 1);
-	return t;
-}
-const plainSeg = (s: Seg | undefined) => plain(s?.text ?? "");
-
-test("toolSeg: empty → undefined", () => {
-	assert.equal(toolSeg(newToolState(), 4, ICONS.nerd, T, 0), undefined);
-});
-
-test("toolSeg: groups by (name, status) in first-seen order; running tools go last with elapsed", () => {
-	const t = toolFixture();
-	t.running.set("id1", { name: "read", startMs: 50_000 });
-	assert.equal(
-		plainSeg(toolSeg(t, 4, ICONS.nerd, T, 53_000)),
-		"󱁤  ✓ bash ×2 · ✓ web-search-prime_web_search_prime ×1 · ✗ bash ×1 · ◐ read 3.0s",
-	);
-});
-
-test("toolSeg: finished groups beyond the free slots fold into +N (their call count); running tools are never folded", () => {
-	const t = toolFixture();
-	t.running.set("id1", { name: "read", startMs: 0 });
-	const s = toolSeg(t, 2, ICONS.nerd, T, 0)!;
-	assert.equal(plainSeg(s), "󱁤  ✓ bash ×2 · ◐ read 0.0s · +2");
-	assert.equal(s.pri, 100);
-	assert.equal(plainSeg(s.fallback!()), "󱁤 5");
-	assert.equal(s.fallback!()!.pri, 50);
-	assert.equal(s.fallback!()!.fallback, undefined);
-	// With no free slot at all, every finished group folds and the running one still shows.
-	assert.equal(plainSeg(toolSeg(t, 1, ICONS.nerd, T, 0)), "󱁤  ◐ read 0.0s · +4");
-});
-
-test("toolSeg: a long run keeps the running tool visible past maxGroups distinct finished tools", () => {
-	const t = newToolState();
-	for (const name of ["bash", "read", "edit", "write", "grep", "find"])
-		t.done.set(`✓${name}`, { name, failed: false, n: 1 });
-	t.running.set("id9", { name: "bash", startMs: 3000 });
-	assert.equal(
-		plainSeg(toolSeg(t, 4, ICONS.nerd, T, 4000)),
-		"󱁤  ✓ bash ×1 · ✓ read ×1 · ✓ edit ×1 · ◐ bash 1.0s · +3",
-	);
-});
-
-test("toolSeg: ascii icons", () => {
-	const s = toolSeg(toolFixture(), 4, ICONS.ascii, T, 0)!;
-	assert.equal(plainSeg(s), "✓ bash ×2 · ✓ web-search-prime_web_search_prime ×1 · ✗ bash ×1");
-	assert.equal(plainSeg(s.fallback!()), "tools 4");
-});
-
-test("toolSeg: marks, names and counts are colored", () => {
-	const text = toolSeg(toolFixture(), 4, ICONS.nerd, T, 0)!.text;
-	assert.ok(text.includes(`${paint("success", "✓")} ${paint("text", "bash")}${paint("dim", " ×2")}`));
-	assert.ok(text.includes(paint("error", "✗")));
 });
 
 const row1In = {
@@ -1108,45 +1036,4 @@ test("wiring: reads asked for while one is in flight coalesce into one follow-up
 	await h.settle();
 	assert.equal(h.renders.n, before);
 	assert.equal(reads(), 3);
-});
-
-test("parseNumstat: sums the two line columns over `git diff --numstat` output, skips binary `-` entries and junk, empty → zeros", () => {
-	assert.deepEqual(parseNumstat("12\t3\ta.txt\n-\t-\tbin.dat\n0\t7\tb/c.txt\n"), { added: 12, deleted: 10 });
-	assert.deepEqual(parseNumstat(""), { added: 0, deleted: 0 });
-	assert.deepEqual(parseNumstat("1\t2\nnot\tnumbers\tx\n"), { added: 0, deleted: 0 });
-});
-
-test("countUntracked: one per `git ls-files --others --directory` line — a directory is one entry; empty → 0", () => {
-	assert.equal(countUntracked("b.txt\nsub/\n"), 2);
-	assert.equal(countUntracked(""), 0);
-	assert.equal(countUntracked("\n"), 0);
-});
-
-test("readGitStatus: lines from `git diff --numstat HEAD` — the empty tree stands in on an unborn HEAD — and untracked entries from `ls-files` over the whole repository", async () => {
-	const calls: [string[], string][] = [];
-	const outputs = new Map<string, string | null>();
-	const run: GitRunner = async (args, cwd) => {
-		calls.push([args, cwd]);
-		return outputs.get(args.join(" ")) ?? null;
-	};
-	const LS = "ls-files --others --exclude-standard --directory -- :/";
-	outputs.set("diff --numstat HEAD", "12\t3\ta.txt\n-\t-\tbin.dat\n0\t7\tb/c.txt\n");
-	outputs.set(LS, "b.txt\nsub/\n");
-	assert.deepEqual(await readGitStatus(run, "/repo/sub"), { added: 12, deleted: 10, untracked: 2 });
-	assert.deepEqual(calls, [
-		[["diff", "--numstat", "HEAD"], "/repo/sub"],
-		[["ls-files", "--others", "--exclude-standard", "--directory", "--", ":/"], "/repo/sub"],
-	]);
-	// Unborn HEAD: HEAD cannot be diffed, so the empty tree stands in; still one `ls-files` read.
-	calls.length = 0;
-	outputs.set("diff --numstat HEAD", null);
-	outputs.set("diff --numstat 4b825dc642cb6eb9a060e54bf8d69288fbee4904", "3\t0\tf.txt\n");
-	assert.deepEqual(await readGitStatus(run, "/repo"), { added: 3, deleted: 0, untracked: 2 });
-	assert.deepEqual(
-		calls.map(([a]) => a.join(" ")),
-		["diff --numstat HEAD", LS, "diff --numstat 4b825dc642cb6eb9a060e54bf8d69288fbee4904"],
-	);
-	// Nothing readable (not a repository): the line counts are unknown rather than zero; nothing untracked.
-	outputs.clear();
-	assert.deepEqual(await readGitStatus(run, "/tmp"), { added: null, deleted: null, untracked: 0 });
 });

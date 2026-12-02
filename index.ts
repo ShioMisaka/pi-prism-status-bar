@@ -1,4 +1,3 @@
-import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import { basename } from "node:path";
 import type {
@@ -12,13 +11,15 @@ import type {
 import type { Component, Focusable, TUI } from "@earendil-works/pi-tui";
 import { type Color, parseColor, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { type Config, DEFAULTS, loadConfig } from "./src/config.ts";
+import { GIT_POLL_MS, type GitRunner, type GitStatus, gitReader, SYSTEM_GIT } from "./src/git.ts";
 import { Tps } from "./src/sampler.ts";
 import { closed, PRI, plain, type Row, renderRows, type Seg, seg } from "./src/segments.ts";
 import { type SessStats, sessionStats } from "./src/session.ts";
 import { fmtTps, gauge, paintTps, sparkline, TIERS, tpsNum } from "./src/speed.ts";
-import { bar, cleanName, fmtDuration, fmtTokens, ICONS, type Icons } from "./src/text.ts";
+import { bar, cleanName, fmtDuration, fmtTokens, ICONS } from "./src/text.ts";
 import { type Brush, blockBrush, type Piece, plainBrush, powerline, safeFg, tokenColor, tonal } from "./src/theme.ts";
 import { rainbow, type ThinkingLevel, topThinkingLevel } from "./src/thinking.ts";
+import { newToolState, type ToolState, toolSeg } from "./src/tools.ts";
 
 // pi-prism-status-bar — three-row status bar with a ten-tier tps meter for the pi coding agent.
 // Pure functions are exported for `node --test`; the default export wires them into pi.
@@ -26,181 +27,10 @@ import { rainbow, type ThinkingLevel, topThinkingLevel } from "./src/thinking.ts
 /** Kept equal to `version` in package.json by a test. */
 export const PRISM_VERSION = "0.3.0";
 
-// ── Row 2: this run's tools ──────────────────────────────────────────────────
-
-export interface ToolState {
-	/** Running tools by call id, in start order. */
-	running: Map<string, { name: string; startMs: number }>;
-	/** Finished calls keyed by `✓name` / `✗name`, in first-seen order. */
-	done: Map<string, { name: string; failed: boolean; n: number }>;
-}
-
-export function newToolState(): ToolState {
-	return { running: new Map(), done: new Map() };
-}
-
-/**
- * `󱁤  ✓ bash ×2 · ◐ read 3s` as one segment. Running tools are always listed; finished groups fill the
- * remaining `maxGroups` slots, and the rest fold into `+N`. Fallback `󱁤 N`; `undefined` when nothing ran.
- */
-export function toolSeg(t: ToolState, maxGroups: number, icons: Icons, theme: Theme, now: number): Seg | undefined {
-	let total = 0;
-	const done: { text: string; n: number }[] = [];
-	for (const g of t.done.values()) {
-		const mark = theme.fg(g.failed ? "error" : "success", g.failed ? "✗" : "✓");
-		done.push({ text: `${mark} ${theme.fg("text", g.name)}${theme.fg("dim", ` ×${g.n}`)}`, n: g.n });
-		total += g.n;
-	}
-	const running: string[] = [];
-	for (const r of t.running.values()) {
-		running.push(
-			`${theme.fg("warning", "◐")} ${theme.fg("text", r.name)} ${theme.fg("dim", fmtDuration(now - r.startMs))}`,
-		);
-		total++;
-	}
-	if (done.length + running.length === 0) return undefined;
-	const shown = done.slice(0, Math.max(0, maxGroups - running.length));
-	const folded = done.slice(shown.length).reduce((a, g) => a + g.n, 0);
-	const parts = [...shown.map((g) => g.text), ...running];
-	if (folded > 0) parts.push(theme.fg("dim", `+${folded}`));
-	const head = icons.tools ? `${theme.fg("muted", icons.tools)}  ` : "";
-	const count = plainCount(icons.toolCount, total, theme);
-	return seg(`${head}${parts.join(theme.fg("dim", " · "))}`, PRI.tools, {
-		fallback: () => seg(count, PRI.toolsCount),
-	});
-}
-
-function plainCount(icon: string, total: number, theme: Theme): string {
-	const count = theme.fg("text", String(total));
-	return icon ? `${theme.fg("muted", icon)} ${count}` : count;
-}
-
 // ── Thinking level ───────────────────────────────────────────────────────────
 
 /** The identity block's fixed background: a dark slate that anchors the row, apart from the tinted blocks after it. Light themes get the same hue lifted. */
 const MODEL_BG: Record<ThemeAppearance, Color> = { dark: parseColor("#283447"), light: parseColor("#d0d8e5") };
-
-// ── Git working tree ─────────────────────────────────────────────────────────
-
-/**
- * The working tree against HEAD: lines added and deleted — staged and unstaged together, `null` when git could
- * not count them — and the untracked entries as `git status` lists them (a directory is one entry).
- */
-export interface GitStatus {
-	added: number | null;
-	deleted: number | null;
-	untracked: number;
-}
-
-/** Runs git with `args` in `cwd`; `null` on any failure (not a repository, git missing). Substitutable so tests can script it. */
-export type GitRunner = (args: string[], cwd: string) => Promise<string | null>;
-
-/** How often the footer re-reads the working tree, so edits made outside pi show up without a run. */
-export const GIT_POLL_MS = 5000;
-
-/** The empty tree: `git diff` against it stands in for HEAD in a repository without commits. */
-const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
-
-/** Sums `git diff --numstat`: `added<TAB>deleted<TAB>path` per line, `-` for binary files. Anything else is skipped. */
-export function parseNumstat(out: string): { added: number; deleted: number } {
-	let added = 0;
-	let deleted = 0;
-	for (const line of out.split("\n")) {
-		const cols = line.split("\t");
-		if (cols.length >= 3 && /^\d+$/.test(cols[0]!) && /^\d+$/.test(cols[1]!)) {
-			added += Number(cols[0]);
-			deleted += Number(cols[1]);
-		}
-	}
-	return { added, deleted };
-}
-
-/** Untracked entries in `git ls-files --others --directory` output: one per line. */
-export function countUntracked(out: string): number {
-	return out.split("\n").filter((line) => line !== "").length;
-}
-
-/**
- * The working tree's status for `cwd`. Two reads run side by side — the line counts from `git diff --numstat HEAD`,
- * the untracked entries from `ls-files` (over the whole repository: without `:/` it stops at `cwd`) — and a HEAD
- * that cannot be diffed (a repository without commits) falls back to the empty tree.
- */
-export async function readGitStatus(run: GitRunner, cwd: string): Promise<GitStatus> {
-	const [head, others] = await Promise.all([
-		run(["diff", "--numstat", "HEAD"], cwd),
-		run(["ls-files", "--others", "--exclude-standard", "--directory", "--", ":/"], cwd),
-	]);
-	const numstat = head ?? (await run(["diff", "--numstat", EMPTY_TREE], cwd));
-	return {
-		...(numstat === null ? { added: null, deleted: null } : parseNumstat(numstat)),
-		untracked: countUntracked(others ?? ""),
-	};
-}
-
-const SYSTEM_GIT: GitRunner = (args, cwd) =>
-	new Promise((resolve) => {
-		// `--no-optional-locks`: never write the index, so a read cannot hold up a git command of the user's.
-		execFile(
-			"git",
-			["--no-optional-locks", ...args],
-			{ cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
-			(error, stdout) => resolve(error ? null : stdout),
-		);
-	});
-
-export interface GitReader {
-	/** Reads the tree for `key` in the background; one read at a time, a request during a read becomes one follow-up. */
-	refresh(key: string): void;
-	/** The footer went away: a read in flight lands nowhere and a queued request is dropped. */
-	stop(): void;
-	/** The last read for `key`, or `null` — a render never waits for one. */
-	for(key: string): GitStatus | null;
-	/** Outside a repository: the old status goes. */
-	clear(): void;
-}
-
-/**
- * The working-tree read behind the branch name. A render only ever sees `for()`: the last read that landed, for
- * the directory it was taken in. `stop()` bumps a generation, so a read still in flight is recognised as stale
- * when it lands — whether or not a new footer has started reading again meanwhile.
- */
-export function gitReader(run: GitRunner, repaint: () => void): GitReader {
-	let current: { key: string; status: GitStatus } | undefined;
-	let busy = false;
-	let queued: { key: string; gen: number } | undefined;
-	let gen = 0;
-	const refresh = (key: string): void => {
-		if (busy) {
-			queued = { key, gen };
-			return;
-		}
-		const started = gen;
-		busy = true;
-		void readGitStatus(run, key)
-			.catch(() => undefined)
-			.then((status) => {
-				busy = false;
-				if (status && started === gen) {
-					current = { key, status };
-					repaint();
-				}
-				const next = queued;
-				queued = undefined;
-				if (next && next.gen === gen) refresh(next.key);
-			});
-	};
-	return {
-		refresh,
-		stop: () => {
-			gen++;
-			queued = undefined;
-		},
-		for: (key) => (current?.key === key ? current.status : null),
-		clear: () => {
-			current = undefined;
-		},
-	};
-}
 
 // ── Rows 1 and 3 ─────────────────────────────────────────────────────────────
 
