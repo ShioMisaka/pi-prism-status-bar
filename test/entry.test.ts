@@ -255,7 +255,7 @@ test("wiring: the working-tree status is read in the background once the footer 
 		h.gitCalls.map(([args, cwd]) => [args.join(" "), cwd]),
 		[
 			["diff --numstat HEAD", "/home/me/.pi"],
-			["ls-files --others --exclude-standard --directory -- :/", "/home/me/.pi"],
+			["ls-files --others --exclude-standard --directory --no-empty-directory -- :/", "/home/me/.pi"],
 		],
 	);
 	// The read never blocks a render: until it lands the row shows the bare branch, then repaints once.

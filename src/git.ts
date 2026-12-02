@@ -46,14 +46,15 @@ export function countUntracked(out: string): number {
 
 /**
  * The working tree's status for `cwd`. Two reads run side by side — the line counts from `git diff --numstat HEAD`,
- * the untracked entries from `ls-files` (over the whole repository: without `:/` it stops at `cwd`) — and a HEAD
- * that cannot be diffed (a repository without commits) falls back to the empty tree. A half that fails reads as
- * unknown (`null`), never as zero.
+ * the untracked entries from `ls-files` (over the whole repository: without `:/` it stops at `cwd`; with
+ * `--no-empty-directory`, so a directory whose files are all ignored is not an entry — `git status` leaves it out too,
+ * where `--directory` alone would list it) — and a HEAD that cannot be diffed (a repository without commits) falls
+ * back to the empty tree. A half that fails reads as unknown (`null`), never as zero.
  */
 export async function readGitStatus(run: GitRunner, cwd: string): Promise<GitStatus> {
 	const [head, others] = await Promise.all([
 		run(["diff", "--numstat", "HEAD"], cwd),
-		run(["ls-files", "--others", "--exclude-standard", "--directory", "--", ":/"], cwd),
+		run(["ls-files", "--others", "--exclude-standard", "--directory", "--no-empty-directory", "--", ":/"], cwd),
 	]);
 	const numstat = head ?? (await run(["diff", "--numstat", EMPTY_TREE], cwd));
 	return {

@@ -10,6 +10,7 @@
 - Inverted threshold pairs (`context.warn` above `danger`, `cache.good` below `ok`) fall back to the default pair with a warning instead of silently disabling the middle colour band.
 - `bar()` with a zero-width bar no longer throws (latent).
 - The `/prism` card honours the overlay width pi hands it, so a terminal narrower than 46 columns keeps its right border instead of losing it.
+- A directory whose files are all ignored — a tool's scratch directory with its own `.gitignore`, a `build/` of `*.log` — no longer counts as an untracked entry: `git ls-files` now runs with `--no-empty-directory`, so the count matches `git status`, which leaves such a directory out where `--directory` alone lists it.
 
 ### Changed
 

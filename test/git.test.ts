@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
-import { countUntracked, type GitRunner, gitReader, parseNumstat, readGitStatus } from "../src/git.ts";
+import { countUntracked, type GitRunner, gitReader, parseNumstat, readGitStatus, SYSTEM_GIT } from "../src/git.ts";
 
 test("parseNumstat: sums the two line columns over `git diff --numstat` output, skips binary `-` entries and junk, empty → zeros", () => {
 	assert.deepEqual(parseNumstat("12\t3\ta.txt\n-\t-\tbin.dat\n0\t7\tb/c.txt\n"), { added: 12, deleted: 10 });
@@ -21,13 +25,13 @@ test("readGitStatus: lines from `git diff --numstat HEAD` — the empty tree sta
 		calls.push([args, cwd]);
 		return outputs.get(args.join(" ")) ?? null;
 	};
-	const LS = "ls-files --others --exclude-standard --directory -- :/";
+	const LS = "ls-files --others --exclude-standard --directory --no-empty-directory -- :/";
 	outputs.set("diff --numstat HEAD", "12\t3\ta.txt\n-\t-\tbin.dat\n0\t7\tb/c.txt\n");
 	outputs.set(LS, "b.txt\nsub/\n");
 	assert.deepEqual(await readGitStatus(run, "/repo/sub"), { added: 12, deleted: 10, untracked: 2 });
 	assert.deepEqual(calls, [
 		[["diff", "--numstat", "HEAD"], "/repo/sub"],
-		[["ls-files", "--others", "--exclude-standard", "--directory", "--", ":/"], "/repo/sub"],
+		[["ls-files", "--others", "--exclude-standard", "--directory", "--no-empty-directory", "--", ":/"], "/repo/sub"],
 	]);
 	// Unborn HEAD: HEAD cannot be diffed, so the empty tree stands in; still one `ls-files` read.
 	calls.length = 0;
@@ -45,6 +49,36 @@ test("readGitStatus: lines from `git diff --numstat HEAD` — the empty tree sta
 	// Nothing readable (not a repository): both halves unknown.
 	outputs.clear();
 	assert.deepEqual(await readGitStatus(run, "/tmp"), { added: null, deleted: null, untracked: null });
+});
+
+test("readGitStatus on real git: a directory holding only ignored files is not an untracked entry, a directory holding anything else is one", async () => {
+	const repo = await mkdtemp(join(tmpdir(), "prism-git-"));
+	try {
+		// The committed `.gitignore` must not itself be an untracked entry; the identity and the signing off make the commit need nothing from the host.
+		const git = (...args: string[]) =>
+			execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", ...args], {
+				cwd: repo,
+				stdio: "ignore",
+			});
+		const put = (path: string, text: string) => writeFile(join(repo, path), text);
+		git("init", "-q");
+		await put(".gitignore", "*.log\n");
+		// Ignored by the repository's own rule; `build/` itself matches nothing.
+		await mkdir(join(repo, "build"));
+		await put("build/a.log", "x");
+		// Ignored by a `.gitignore` nested two levels below `a/`; neither `a/` nor `a/scratch/` matches anything.
+		await mkdir(join(repo, "a/scratch/inner"), { recursive: true });
+		await put("a/scratch/inner/.gitignore", "*\n");
+		await put("a/scratch/inner/file.txt", "x");
+		// A genuine untracked entry, so nothing passes by counting nothing.
+		await mkdir(join(repo, "plain"));
+		await put("plain/file.txt", "x");
+		git("add", ".gitignore");
+		git("commit", "-qm", "init");
+		assert.deepEqual(await readGitStatus(SYSTEM_GIT, repo), { added: 0, deleted: 0, untracked: 1 });
+	} finally {
+		await rm(repo, { recursive: true, force: true });
+	}
 });
 
 test("gitReader: a read in flight when clear() comes lands nowhere, and the request queued behind it is dropped", async () => {
