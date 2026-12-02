@@ -36,6 +36,38 @@ function ctxSeg(pct: number | null, cfg: Config, icon: string, piece: (tint: The
 	);
 }
 
+type PieceOf = (tint: ThemeColor, own?: Color) => Piece;
+
+/** `󰉋 .pi` — the working directory, `~` at home. */
+function dirSeg(cwd: string, home: string, icon: string, piece: PieceOf): Seg {
+	const dir = piece("mdLink");
+	const name = cwd === home ? "~" : basename(cwd);
+	return dir.make(
+		icon ? `${dir.brush.fg("mdLink", `${icon} `)}${dir.brush.fg("mdLink", name)}` : dir.brush.fg("mdLink", name),
+		PRI.dir,
+	);
+}
+
+/**
+ * ` main (+8 -8·?1)`: the branch — on a warning tint when detached — and its working-tree status. Under a narrow
+ * width the status goes first, the bare name survives one step longer, then the block. `undefined` outside a repository.
+ */
+function gitSeg(
+	branch: string | null,
+	status: GitStatus | null | undefined,
+	icon: string,
+	piece: PieceOf,
+): Seg | undefined {
+	if (!branch) return undefined;
+	const git = branch === "detached" ? piece("warning") : piece("bashMode");
+	const name =
+		branch === "detached"
+			? git.brush.fg("warning", "⚠ detached")
+			: `${icon ? git.brush.fg("bashMode", `${icon} `) : ""}${git.brush.fg("bashMode", branch)}`;
+	const text = gitStatusText(status, git.brush);
+	return git.make(`${name}${text}`, PRI.branch, text ? { fallback: () => git.make(name, PRI.branch) } : {});
+}
+
 /**
  * Identity row: model (+thinking level), context bar, directory, git branch and its working-tree status.
  * `top` marks the model's highest thinking level. Under `style: "blocks"` each segment sits on a block — tinted
@@ -73,7 +105,7 @@ export function row1(
 	const model = piece("text", MODEL_BG[theme.appearance]);
 	const level = d.thinking
 		? d.top
-			? model.brush.bold(rainbow(`(${d.thinking})`, theme, model.brush))
+			? model.brush.bold(rainbow(`(${d.thinking})`, theme, model.brush.color))
 			: model.brush.level(d.thinking, `(${d.thinking})`)
 		: "";
 	// Two cells between the identity icon and the name: bold text reads cramped against the glyph at one.
@@ -85,26 +117,9 @@ export function row1(
 		}),
 	];
 	segs.push(ctxSeg(d.pct, cfg, icons.ctx, piece));
-	const dir = piece("mdLink");
-	const name = d.cwd === d.home ? "~" : basename(d.cwd);
-	segs.push(
-		dir.make(
-			icons.dir
-				? `${dir.brush.fg("mdLink", `${icons.dir} `)}${dir.brush.fg("mdLink", name)}`
-				: dir.brush.fg("mdLink", name),
-			PRI.dir,
-		),
-	);
-	const git = d.branch === "detached" ? piece("warning") : d.branch ? piece("bashMode") : undefined;
-	if (git && d.branch) {
-		const name =
-			d.branch === "detached"
-				? git.brush.fg("warning", "⚠ detached")
-				: `${icons.git ? git.brush.fg("bashMode", `${icons.git} `) : ""}${git.brush.fg("bashMode", d.branch)}`;
-		const status = gitStatusText(d.status, git.brush);
-		// Under a narrow width the status goes first; the bare name survives one step longer, then the block.
-		segs.push(git.make(`${name}${status}`, PRI.branch, status ? { fallback: () => git.make(name, PRI.branch) } : {}));
-	}
+	segs.push(dirSeg(d.cwd, d.home, icons.dir, piece));
+	const git = gitSeg(d.branch, d.status, icons.git, piece);
+	if (git) segs.push(git);
 	if (!surface) return plain(segs, " ");
 	return {
 		segs,

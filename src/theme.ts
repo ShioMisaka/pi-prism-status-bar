@@ -4,7 +4,7 @@ import type { Seg } from "./segments.ts";
 import { glyph, NF } from "./text.ts";
 import type { ThinkingLevel } from "./thinking.ts";
 
-/** `theme.fg()` throws on tokens a custom theme lacks; fall back to `muted`. All tokens used here are schema-required on pi 1.7, so this is cross-version insurance for custom themes. */
+/** `theme.fg()` throws on tokens a custom theme lacks; fall back to `muted`. pi 1.7's theme loader refuses a theme that lacks any token, so this is cross-version insurance for row 1 only — rows 2–3 paint with plain `theme.fg`, and `footerLines`' own catch is the footer-wide safety net. */
 export function safeFg(theme: Theme, token: ThemeColor, text: string): string {
 	try {
 		return theme.fg(token, text);

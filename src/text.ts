@@ -63,7 +63,7 @@ export function fmtTokens(n: number): string {
 export function bar(frac: number, width: number, icons: "nerd" | "ascii"): string {
 	const [on, off] = BAR_CHARS[icons];
 	const clamped = Math.max(0, Math.min(1, frac));
-	const filled = clamped > 0 ? Math.max(1, Math.round(clamped * width)) : 0;
+	const filled = clamped > 0 ? Math.min(width, Math.max(1, Math.round(clamped * width))) : 0;
 	return on.repeat(filled) + off.repeat(width - filled);
 }
 

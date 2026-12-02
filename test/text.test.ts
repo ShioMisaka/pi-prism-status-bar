@@ -64,3 +64,8 @@ test("ICONS: every nerd glyph is one pinned Nerd Font v3 code point; both sets s
 test("cleanName: strips control and format characters (bidi overrides, zero-width) and nothing else", () => {
 	assert.equal(cleanName("web\u202Esearch\u200B\nok\u{F4BC} 宽度"), `websearchok${MODEL} 宽度`);
 });
+
+test("bar: a zero-width bar is empty rather than a RangeError", () => {
+	assert.equal(bar(0.5, 0, "nerd"), "");
+	assert.equal(bar(0.5, 1, "nerd"), "█");
+});

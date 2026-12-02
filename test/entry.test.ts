@@ -2,10 +2,23 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { type TestContext, test } from "node:test";
 import { PRISM_VERSION } from "../index.ts";
+import { PrismCard } from "../src/card.ts";
 import { GIT_POLL_MS } from "../src/git.ts";
 import { blocksOf, cellsOf, coveredCells } from "./support/cells.ts";
-import { harness, LEAD, rowWith } from "./support/harness.ts";
+import { harness, LEAD, rowStarting, rowWith } from "./support/harness.ts";
 import { ARROW, CTX, DIR, GIT, MODEL, plain, RUN, TOOLS } from "./support/theme.ts";
+
+/** One assistant message starts streaming now; `chars` of text arrive 1 s later. */
+const stream = (h: ReturnType<typeof harness>, t: TestContext, chars = 400): void => {
+	h.fire("message_start", { message: { role: "assistant" } });
+	t.mock.timers.tick(1000);
+	h.fire("message_update", {
+		message: { role: "assistant" },
+		assistantMessageEvent: { type: "text_delta", delta: "x".repeat(chars) },
+	});
+};
+const endMessage = (h: ReturnType<typeof harness>, output: number, stopReason = "stop"): void =>
+	h.fire("message_end", { message: { role: "assistant", usage: { output }, stopReason } });
 
 test("version: PRISM_VERSION is the package version", () => {
 	const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
@@ -160,7 +173,7 @@ test("wiring: a run drives rows, timers and status end to end", (t: TestContext)
 	h.fire("agent_end", { messages: [{ role: "assistant", stopReason: "stop" }] });
 	assert.equal(h.intervals.size, 1, "the run's timers are gone; the footer's poll stays");
 	assert.equal(
-		rowWith(h.rows(), new RegExp(`^${LEAD}${RUN}`)),
+		rowStarting(h.rows(), `${LEAD}${RUN}`),
 		`${LEAD}${RUN}  ✓ 8.0s · turns 2 · ${spark} 50 tps · μ 50 · p95 50`,
 	);
 	// The next run starts clean (tools and turns reset; session-wide tps statistics stay); an aborted one ends as ✗.
@@ -170,10 +183,7 @@ test("wiring: a run drives rows, timers and status end to end", (t: TestContext)
 		false,
 	);
 	h.fire("agent_end", { messages: [{ role: "assistant", stopReason: "aborted" }] });
-	assert.equal(
-		rowWith(h.rows(), new RegExp(`^${LEAD}${RUN}`)),
-		`${LEAD}${RUN}  ✗ 0.0s · ${spark} 50 tps · μ 50 · p95 50`,
-	);
+	assert.equal(rowStarting(h.rows(), `${LEAD}${RUN}`), `${LEAD}${RUN}  ✗ 0.0s · ${spark} 50 tps · μ 50 · p95 50`);
 });
 
 test("wiring: timers resume after a mid-run /prism off then on", async () => {
@@ -314,4 +324,127 @@ test("wiring: reads asked for while one is in flight coalesce into one follow-up
 	await h.settle();
 	assert.equal(h.renders.n, before);
 	assert.equal(reads(), 3);
+});
+
+test("wiring: a read in flight across /prism off → on lands nowhere; the new footer's own read still shows", async () => {
+	const h = harness(undefined, { branch: "main" });
+	let held: Promise<string | null> | undefined;
+	let release!: (out: string | null) => void;
+	h.reply((args) => held ?? Promise.resolve(args[0] === "diff" ? "1\t0\tnew.txt\n" : ""));
+	held = new Promise<string | null>((r) => {
+		release = r;
+	});
+	h.fire("session_start");
+	const reads = () => h.gitCalls.filter(([a]) => a[0] === "ls-files").length;
+	assert.equal(reads(), 1);
+	await h.prism()("off", h.ctx);
+	await h.prism()("on", h.ctx);
+	assert.equal(reads(), 1, "the new footer's request waits behind the read still in flight");
+	held = undefined;
+	release("9\t9\told.txt\n");
+	await h.settle();
+	assert.equal(reads(), 2, "the stale read lands nowhere and one follow-up runs for the new footer");
+	await h.settle();
+	assert.ok(plain(h.rows()[0]!).endsWith(`${GIT} main (+1) ${ARROW}`));
+});
+
+test("wiring: /prism reload mid-stream keeps the spinner timer, and the streaming message still lands a sample", async (t: TestContext) => {
+	t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+	const h = harness();
+	h.fire("session_start");
+	h.fire("agent_start");
+	stream(h, t);
+	await h.prism()("reload", h.ctx);
+	assert.deepEqual(
+		[...h.intervals.values()].map((i) => i.ms),
+		[GIT_POLL_MS, 1000, 200],
+		"the spinner keeps turning through the reload",
+	);
+	t.mock.timers.tick(1000);
+	endMessage(h, 100);
+	assert.equal(rowWith(h.rows(), /μ/), `${LEAD}${RUN}  ◐ 2.0s · ···········▄ 100 tps · μ 100 · p95 100`);
+});
+
+test("wiring: a message that ends aborted or in error is not sampled; its spinner stops either way", (t: TestContext) => {
+	for (const stopReason of ["aborted", "error"]) {
+		t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+		const h = harness();
+		h.fire("session_start");
+		h.fire("agent_start");
+		stream(h, t);
+		t.mock.timers.tick(1000);
+		endMessage(h, 0, stopReason);
+		assert.deepEqual(
+			[...h.intervals.values()].map((i) => i.ms),
+			[GIT_POLL_MS, 1000],
+			stopReason,
+		);
+		assert.equal(rowStarting(h.rows(), `${LEAD}${RUN}`), `${LEAD}${RUN}  ◐ 2.0s`, stopReason);
+		t.mock.timers.reset();
+	}
+});
+
+test("wiring: a run that ended leaves no running tool — row 2 never shows a ◐ growing during idle", (t: TestContext) => {
+	t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+	const h = harness();
+	h.fire("session_start");
+	h.fire("agent_start");
+	h.fire("tool_execution_start", { toolCallId: "t1", toolName: "bash" });
+	h.fire("agent_end", { messages: [{ role: "assistant", stopReason: "aborted" }] });
+	t.mock.timers.tick(60_000);
+	assert.equal(
+		h.rows().some((r) => plain(r).includes("bash")),
+		false,
+	);
+});
+
+test("wiring: a tool cut short by Esc (isError under an aborted signal) is not a failure; the same error otherwise is", () => {
+	const h = harness();
+	h.fire("session_start");
+	h.fire("agent_start");
+	h.ctx.signal = { aborted: true };
+	h.fire("tool_execution_start", { toolCallId: "t1", toolName: "bash" });
+	h.fire("tool_execution_end", { toolCallId: "t1", toolName: "bash", result: "", isError: true });
+	h.fire("agent_end", { messages: [{ role: "assistant", stopReason: "aborted" }] });
+	assert.equal(
+		h.rows().some((r) => plain(r).includes("bash")),
+		false,
+	);
+	h.ctx.signal = { aborted: false };
+	h.fire("agent_start");
+	h.fire("tool_execution_start", { toolCallId: "t2", toolName: "bash" });
+	h.fire("tool_execution_end", { toolCallId: "t2", toolName: "bash", result: "", isError: true });
+	assert.equal(rowWith(h.rows(), /bash/), `${LEAD}${TOOLS}  ✗ bash ×1`);
+});
+
+test("wiring: session_shutdown stops the run's timers; the footer's own poll goes with the footer", () => {
+	const h = harness();
+	h.fire("session_start");
+	h.fire("agent_start");
+	h.fire("message_start", { message: { role: "assistant" } });
+	h.fire("session_shutdown", { reason: "reload" });
+	assert.deepEqual(
+		[...h.intervals.values()].map((i) => i.ms),
+		[GIT_POLL_MS],
+	);
+});
+
+test("wiring: bare /prism opens the info card as an overlay, with the speed line measured when it opens", async (t: TestContext) => {
+	t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+	const h = harness();
+	h.fire("session_start");
+	await h.prism()("", h.ctx);
+	assert.equal(h.customCalls.length, 1);
+	assert.deepEqual(h.customCalls[0]!.options, { overlay: true });
+	const card = h.customCalls[0]!.component;
+	assert.ok(card instanceof PrismCard, "the factory yields the card");
+	assert.ok(card.render(80).map(plain)[20]!.startsWith("│ now     no samples yet"));
+	// One sample (400 chars ≈ 100 tokens in 1 s) before the card opens: the line quotes it.
+	h.fire("agent_start");
+	stream(h, t);
+	t.mock.timers.tick(1000);
+	endMessage(h, 100);
+	await h.prism()("", h.ctx);
+	const second = h.customCalls[1]!.component as PrismCard;
+	assert.ok(second.render(80).map(plain)[20]!.startsWith("│ now     avg 100 · μ 100 · p95 100"));
 });

@@ -44,3 +44,24 @@ test("PrismCard: a value longer than the frame is truncated with an ellipsis ins
 	assert.ok(lines.every((l) => visibleWidth(l) === card.width));
 	assert.ok(plain(lines[20]!).includes("…"));
 });
+
+test("PrismCard: honours the width pi hands it — a terminal narrower than 46 columns keeps its frame", () => {
+	const card = new PrismCard(DEFAULTS, T, "avg 96 · μ 94 · p95 115", () => {});
+	for (const width of [2, 12, 30, 46, 80]) {
+		const lines = card.render(width);
+		const expected = Math.min(46, width);
+		assert.ok(
+			lines.every((l) => visibleWidth(l) === expected),
+			`${width} columns: every line is ${expected} wide`,
+		);
+		const text = lines.map(plain);
+		assert.ok(
+			text.every((l) => /[│╮╯]$/u.test(l)),
+			`${width} columns: the right border survives`,
+		);
+	}
+	assert.ok(
+		card.render(30).map(plain)[4]!.includes("…"),
+		"a value that no longer fits is ellipsised inside the frame",
+	);
+});

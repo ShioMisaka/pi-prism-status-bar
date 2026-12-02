@@ -77,24 +77,41 @@ function oneOf<T extends string>(raw: unknown, path: string, allowed: readonly [
 export function loadConfig(raw: unknown): { cfg: Config; warnings: Warnings } {
 	const warnings: Warnings = [];
 	const r = obj(raw, "piPrism", warnings);
-	const context = obj(r.context, "piPrism.context", warnings);
-	const cache = obj(r.cache, "piPrism.cache", warnings);
+	const contextRaw = obj(r.context, "piPrism.context", warnings);
+	const cacheRaw = obj(r.cache, "piPrism.cache", warnings);
 	const tools = obj(r.tools, "piPrism.tools", warnings);
 	const tps = obj(r.tps, "piPrism.tps", warnings);
+	const context = {
+		warn: num(contextRaw.warn, "context.warn", DEFAULTS.context.warn, warnings),
+		danger: num(contextRaw.danger, "context.danger", DEFAULTS.context.danger, warnings),
+		barWidth: num(contextRaw.barWidth, "context.barWidth", DEFAULTS.context.barWidth, warnings),
+	};
+	// An inverted pair would silently disable the middle band (danger is tested before warn): the defaults are safer.
+	if (context.warn > context.danger) {
+		warnings.push(
+			`piPrism.context: warn (${context.warn}) is above danger (${context.danger}); using ${DEFAULTS.context.warn} / ${DEFAULTS.context.danger}`,
+		);
+		context.warn = DEFAULTS.context.warn;
+		context.danger = DEFAULTS.context.danger;
+	}
+	const cache = {
+		good: num(cacheRaw.good, "cache.good", DEFAULTS.cache.good, warnings),
+		ok: num(cacheRaw.ok, "cache.ok", DEFAULTS.cache.ok, warnings),
+	};
+	if (cache.good < cache.ok) {
+		warnings.push(
+			`piPrism.cache: good (${cache.good}) is below ok (${cache.ok}); using ${DEFAULTS.cache.good} / ${DEFAULTS.cache.ok}`,
+		);
+		cache.good = DEFAULTS.cache.good;
+		cache.ok = DEFAULTS.cache.ok;
+	}
 	return {
 		cfg: {
 			enabled: bool(r.enabled, "piPrism.enabled", DEFAULTS.enabled, warnings),
 			icons: oneOf(r.icons, "piPrism.icons", ["nerd", "ascii"], warnings),
 			style: oneOf(r.style, "piPrism.style", ["blocks", "plain"], warnings),
-			context: {
-				warn: num(context.warn, "context.warn", DEFAULTS.context.warn, warnings),
-				danger: num(context.danger, "context.danger", DEFAULTS.context.danger, warnings),
-				barWidth: num(context.barWidth, "context.barWidth", DEFAULTS.context.barWidth, warnings),
-			},
-			cache: {
-				good: num(cache.good, "cache.good", DEFAULTS.cache.good, warnings),
-				ok: num(cache.ok, "cache.ok", DEFAULTS.cache.ok, warnings),
-			},
+			context,
+			cache,
 			tools: { maxGroups: num(tools.maxGroups, "tools.maxGroups", DEFAULTS.tools.maxGroups, warnings) },
 			tps: {
 				enabled: bool(tps.enabled, "piPrism.tps.enabled", DEFAULTS.tps.enabled, warnings),

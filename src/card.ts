@@ -33,9 +33,10 @@ export class PrismCard implements Component, Focusable {
 	/** Nothing is cached between renders; pi invalidates every open overlay on resize and theme change. */
 	invalidate(): void {}
 
-	render(_width: number): readonly string[] {
+	render(width: number): readonly string[] {
 		const th = this.theme;
-		const inner = this.width - 2;
+		// pi sizes the overlay from `width` (clamped to the terminal) and hands that back here: a narrow terminal keeps its frame.
+		const inner = Math.max(2, Math.min(this.width, width)) - 2;
 		// Pads to the frame, or truncates with an ellipsis when a value outgrows it.
 		const frame = (s: string): string => {
 			const room = inner - visibleWidth(s);

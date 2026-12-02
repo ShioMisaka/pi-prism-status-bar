@@ -23,22 +23,22 @@ test("rainbow: each character takes the nearest of seven stops, so a short label
 	// ( m a x ) sample stops 0, 2, 3, 5, 6 of #c084fc #f472b6 #fb923c #facc15 #4ade80 #22d3ee #60a5fa.
 	const hues = (ap: "dark" | "light", mode: "truecolor" | "256color" = "truecolor"): string[] =>
 		[
-			...rainbow("(max)", mockTheme(ap, mode), plainBrush(mockTheme(ap, mode))).matchAll(
+			...rainbow("(max)", mockTheme(ap, mode), plainBrush(mockTheme(ap, mode)).color).matchAll(
 				/\x1b\[38;(?:2;(\d+;\d+;\d+)|5;(\d+))m/g,
 			),
 		].map((m) => m[1] ?? `5;${m[2]}`);
 	assert.deepEqual(hues("dark"), ["192;132;252", "251;146;60", "250;204;21", "34;211;238", "96;165;250"]);
 	assert.deepEqual(hues("light"), ["124;58;237", "234;88;12", "202;138;4", "8;145;178", "37;99;235"]);
 	// Seven characters take all seven stops in order, and each closes its own colour.
-	const seven = rainbow("1234567", T, plainBrush(T));
+	const seven = rainbow("1234567", T, plainBrush(T).color);
 	assert.deepEqual(
 		[...seven.matchAll(/\x1b\[38;2;(\d+;\d+;\d+)m/g)].map((m) => m[1]),
 		["192;132;252", "244;114;182", "251;146;60", "250;204;21", "74;222;128", "34;211;238", "96;165;250"],
 	);
 	assert.equal(seven.split("\x1b[39m").length - 1, 7);
-	assert.equal(rainbow("", T, plainBrush(T)), "");
+	assert.equal(rainbow("", T, plainBrush(T).color), "");
 	assert.equal(
-		plain(rainbow("(max)", mockTheme("dark", "256color"), plainBrush(mockTheme("dark", "256color")))),
+		plain(rainbow("(max)", mockTheme("dark", "256color"), plainBrush(mockTheme("dark", "256color")).color)),
 		"(max)",
 	);
 	assert.equal(hues("dark", "256color").length, 5);

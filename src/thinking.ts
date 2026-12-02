@@ -1,6 +1,5 @@
 import type { ExtensionAPI, Theme, ThemeAppearance } from "@earendil-works/pi-coding-agent";
 import { type Color, parseColor } from "@earendil-works/pi-tui";
-import type { Brush } from "./theme.ts";
 
 // ── Thinking level ───────────────────────────────────────────────────────────
 
@@ -39,11 +38,11 @@ const RAINBOW: Record<ThemeAppearance, readonly Color[]> = {
 	light: ["#7c3aed", "#db2777", "#ea580c", "#ca8a04", "#16a34a", "#0891b2", "#2563eb"].map(parseColor),
 };
 
-/** `text` with each character taking the nearest rainbow stop, so `(max)` reads as five distinct hues. */
-export function rainbow(text: string, theme: Theme, brush: Brush): string {
+/** `text` with each character taking the nearest rainbow stop, so `(max)` reads as five distinct hues. `color` paints one character in any colour (a brush's `color`). */
+export function rainbow(text: string, theme: Theme, color: (c: Color, t: string) => string): string {
 	const stops = RAINBOW[theme.appearance];
 	const chars = [...text];
 	return chars
-		.map((c, i) => brush.color(stops[Math.round((i * (stops.length - 1)) / Math.max(1, chars.length - 1))]!, c))
+		.map((c, i) => color(stops[Math.round((i * (stops.length - 1)) / Math.max(1, chars.length - 1))]!, c))
 		.join("");
 }

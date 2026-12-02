@@ -2,7 +2,7 @@
 
 为 [pi](https://pi.dev) 编码代理打造的三行状态栏：身份、本轮工具、运行时——自带**十档速度配色的 tokens/s 仪表**。
 
-```
+```text
    GLM-5.4(max)  󰆼 █░░░░░░░░░ 13.8%  󰉋 .pi   main 
  󱁤  ✓ bash ×16 · ✓ web-search-prime_web_search_prime ×1 · ✗ bash ×1 · ◐ read 3.0s
  󰐰  ✓ 3m 24s · cache 98% · turns 13 · 󰥔 2h 32m · 󱁤 84 · 󰒠 3.9M ·  ▃█▂▃▄▄▆▁▁█▆▂ 96 tps · μ 94 · p95 115
@@ -21,21 +21,21 @@ pi install npm:pi-prism-status-bar
 ## 显示内容
 
 | 行 | 内容 |
-|---|---|
+| --- | --- |
 | 1 身份 | 模型、thinking 等级（处于当前模型支持的最高档时为粗体彩虹，否则用主题色；不支持推理的模型不显示）、context 进度条 + 百分比（`warn` / `danger` 阈值变色）、目录、git 分支——工作区有改动时后面跟状态 `(+8 -8·?1)`：相对 HEAD 的新增行数（绿）与删除行数（红），暂存与未暂存合计，未跟踪条目数（黄）；为 0 或未知的项不显示 |
 | 2 工具 | 本轮工具调用按 (名称, 成败) 分组（`✓` / `✗` / `◐` 带耗时）；已完成的分组超过 `maxGroups` 折叠为 `+N`，运行中的工具始终显示；被 Esc 中断的工具不计为失败 |
 | 3 运行时 | 运行状态与耗时、上轮 cache 命中率、LLM 回合数、会话时长、会话工具数、会话 tokens、tps |
 
 第 1 行以色块绘制，块之间用 powerline 分隔符连接。context、目录、分支三块按其内容的颜色着色——色调取自主题，因此自动跟随明暗主题，并随 context 阈值变色——模型块则使用固定的石板蓝背景（`#283447`，浅色主题下为 `#d0d8e5`），作为整行的锚点。第 2、3 行随之右移一格，使每行的图标都与模型图标对齐。设置 `"style": "plain"` 可回到纯文本（贴左边缘）。
 
-工作区状态在后台读取（`git diff --numstat HEAD` 与 `git ls-files --others`，不占渲染路径）：footer 安装时、每次工具调用和运行结束后、分支切换时，以及空闲时每 5 秒一次——在 pi 外面改文件也能看到。未跟踪目录算一条，与 `git status` 一致；尚无提交的仓库只显示未跟踪条目。
+工作区状态在后台读取（`git diff --numstat HEAD` 与 `git ls-files --others`，不占渲染路径）：footer 安装时、每次工具调用和运行结束后、分支切换时，以及空闲时每 5 秒一次——在 pi 外面改文件也能看到。未跟踪目录算一条，与 `git status` 一致；尚无提交的仓库只显示未跟踪条目。`git` 调用失败或被终止（30 秒后）时读作未知——那一项不显示，绝不显示为 0。子模块指针变化不算行变更，不显示。
 
 窄终端下每行按重要度依次丢弃（状态先于分支名），永不折行。
 
 ## 图标
 
 | 元素 | Nerd Font | ASCII |
-|---|---|---|
+| --- | --- | --- |
 | 模型 | `nf-oct-cpu` | — |
 | Context | `nf-md-database` | `ctx` |
 | 目录 | `nf-md-folder` | — |
@@ -49,7 +49,7 @@ pi install npm:pi-prism-status-bar
 ## 速度分级
 
 | tps | 档位 | 颜色（dark / light） |
-|---|---|---|
+| --- | --- | --- |
 | 0–39 | 低速 Slow | `#ff6b57` / `#d8482f` |
 | 40–69 | 一般 Moderate | `#f5b944` / `#b6791a` |
 | 70–149 | 流畅 Smooth | `#3ecf8e` / `#0f9d6c` |
@@ -65,7 +65,7 @@ pi install npm:pi-prism-status-bar
 
 ## 配置
 
-配置写在 `~/.pi/agent/settings.json`（或项目级 `.pi/settings.json`）的 `piPrism` 下，所有键可选；非法值回退默认，并合并为一条警告提示。
+配置写在 `~/.pi/agent/settings.json`（或项目级 `.pi/settings.json`）的 `piPrism` 下，所有键可选；非法值回退默认，并合并为一条警告提示；未知键静默忽略。成对阈值顺序颠倒（`context.warn` 高于 `danger`、`cache.good` 低于 `ok`）时回退默认一对，并给出警告。
 
 ```json
 {
@@ -82,13 +82,13 @@ pi install npm:pi-prism-status-bar
 ```
 
 | 键 | 默认 | 范围 | 含义 |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `enabled` | `true` | boolean | `false` 恢复 pi 原生 footer |
 | `icons` | `"nerd"` | `"nerd"` \| `"ascii"` | `ascii` 无需 Nerd Font |
 | `style` | `"blocks"` | `"blocks"` \| `"plain"` | 第 1 行为带 powerline 分隔的色块，或纯文本（`ascii` 图标下始终纯文本） |
-| `context.warn` / `context.danger` | 50 / 80 | 0–100 | 进度条变色阈值（%） |
+| `context.warn` / `context.danger` | 50 / 80 | 0–100 | 进度条变色阈值（%，warn ≤ danger） |
 | `context.barWidth` | 10 | 3–20 | 进度条格数 |
-| `cache.good` / `cache.ok` | 80 / 50 | 0–100 | 命中率变色阈值（%） |
+| `cache.good` / `cache.ok` | 80 / 50 | 0–100 | 命中率变色阈值（%，ok ≤ good） |
 | `tools.maxGroups` | 4 | 1–10 | 折叠为 `+N` 前显示的分组数 |
 | `tps.enabled` | `true` | boolean | 关闭测量与 tps 段 |
 | `tps.sparkline` | 12 | 4–24 | 迷你图格数 |
@@ -98,11 +98,11 @@ pi install npm:pi-prism-status-bar
 
 - `/prism` — 配置摘要、真实配色的速度分级表、当前 avg / μ / p95（任意键关闭）
 - `/prism on` / `/prism off` — 显示 / 恢复 pi 原生 footer（仅当前会话，不写回设置）
-- `/prism reload` — 重新读取设置（速度采样器会重启，avg / μ / p95 重新累计）
+- `/prism reload` — 重新读取设置（速度采样器会重启，avg / μ / p95 重新累计，但仍在流式中的消息保留其测量——spinner 与该条采样）
 
 ## tps 测量方式
 
-按每条 assistant 消息、从**首个 delta 到达**起算（排除首 token 延迟），流式期间 text / thinking / tool-call 增量按 `chars / 4` 估算，消息结束时用 provider 的 `usage.output` 校正；短于 0.1 秒的消息不采样。`avg` 为 60 秒滚动窗口，`μ` 与 `p95` 为全会话。实时仪表量程取会话峰值，下限 40 tps。
+按每条 assistant 消息、从**首个 delta 到达**起算（排除首 token 延迟），流式期间 text / thinking / tool-call 增量按 `chars / 4` 估算，消息结束时用 provider 的 `usage.output` 校正；短于 0.1 秒的消息不采样；以中止（Esc）或出错收尾的消息同样不采样——其 token 数只是 `chars / 4` 的估算，并非 provider 的真实计数。`avg` 为 60 秒滚动窗口，`μ` 与 `p95` 为全会话。实时仪表量程取会话峰值，下限 40 tps。
 
 ## 开发
 

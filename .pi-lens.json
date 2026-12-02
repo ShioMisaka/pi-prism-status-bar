@@ -1,6 +1,7 @@
 {
 	"rules": {
 		"line-length": { "threshold": 120 },
+		"high-fan-out": { "ignorePaths": ["test/support/**"] },
 		"style": {
 			"disable": [
 				"no-non-null-assertion",

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { countUntracked, type GitRunner, parseNumstat, readGitStatus } from "../src/git.ts";
+import { countUntracked, type GitRunner, gitReader, parseNumstat, readGitStatus } from "../src/git.ts";
 
 test("parseNumstat: sums the two line columns over `git diff --numstat` output, skips binary `-` entries and junk, empty → zeros", () => {
 	assert.deepEqual(parseNumstat("12\t3\ta.txt\n-\t-\tbin.dat\n0\t7\tb/c.txt\n"), { added: 12, deleted: 10 });
@@ -38,7 +38,50 @@ test("readGitStatus: lines from `git diff --numstat HEAD` — the empty tree sta
 		calls.map(([a]) => a.join(" ")),
 		["diff --numstat HEAD", LS, "diff --numstat 4b825dc642cb6eb9a060e54bf8d69288fbee4904"],
 	);
-	// Nothing readable (not a repository): the line counts are unknown rather than zero; nothing untracked.
+	// A half that fails is unknown (`null`), never zero: here ls-files, with the line counts still readable.
+	outputs.set("diff --numstat HEAD", "3\t1\ta.txt\n");
+	outputs.set(LS, null);
+	assert.deepEqual(await readGitStatus(run, "/repo"), { added: 3, deleted: 1, untracked: null });
+	// Nothing readable (not a repository): both halves unknown.
 	outputs.clear();
-	assert.deepEqual(await readGitStatus(run, "/tmp"), { added: null, deleted: null, untracked: 0 });
+	assert.deepEqual(await readGitStatus(run, "/tmp"), { added: null, deleted: null, untracked: null });
+});
+
+test("gitReader: a read in flight when clear() comes lands nowhere, and the request queued behind it is dropped", async () => {
+	const calls: string[][] = [];
+	let pending = new Promise<string | null>(() => {});
+	let release!: (out: string | null) => void;
+	const hold = () => {
+		pending = new Promise<string | null>((r) => {
+			release = r;
+		});
+	};
+	hold();
+	let repaints = 0;
+	const reader = gitReader(
+		(args) => {
+			calls.push(args);
+			return pending;
+		},
+		() => {
+			repaints++;
+		},
+	);
+	reader.refresh("/repo");
+	reader.refresh("/repo");
+	assert.equal(calls.length, 2, "one read in flight (two git calls); the second request waits");
+	reader.clear();
+	release("9\t9\told.txt\n");
+	await new Promise<void>((r) => setImmediate(r));
+	assert.equal(reader.for("/repo"), null, "the read that landed after clear() shows nowhere");
+	assert.equal(calls.length, 2, "and nothing follows it");
+	assert.equal(repaints, 0);
+	// Reading works again afterwards.
+	hold();
+	reader.refresh("/repo");
+	assert.equal(calls.length, 4);
+	release("1\t0\ta.txt\n");
+	await new Promise<void>((r) => setImmediate(r));
+	assert.deepEqual(reader.for("/repo"), { added: 1, deleted: 0, untracked: 1 });
+	assert.equal(repaints, 1);
 });

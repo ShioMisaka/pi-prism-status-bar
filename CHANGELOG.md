@@ -1,5 +1,27 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- `/prism reload` while a message is streaming keeps the spinner turning and the message still lands its tps sample (the sampler restarts with empty history but carries the measurement in flight).
+- A message that ends aborted (Esc) or in error is no longer recorded as a speed sample: its tokens were a `chars / 4` guess, not the provider's count.
+- A run that ended leaves no running tool in row 2, whatever the event order.
+- Inverted threshold pairs (`context.warn` above `danger`, `cache.good` below `ok`) fall back to the default pair with a warning instead of silently disabling the middle colour band.
+- `bar()` with a zero-width bar no longer throws (latent).
+- The `/prism` card honours the overlay width pi hands it, so a terminal narrower than 46 columns keeps its right border instead of losing it.
+
+### Changed
+
+- `git` calls are killed after 30 s, so a wedged `git` can no longer pin the working-tree reader busy for the rest of the session.
+- When `git ls-files --others` fails, the untracked count is unknown (`null`, left out) rather than zero.
+- `gitReader.clear()` bumps the generation like `stop()`: a read in flight when the footer finds itself outside a repository lands nowhere.
+
+### Internal
+
+- `rainbow()` takes a `color` painter instead of a `Brush`, removing the type-level cycle between `theme.ts` and `thinking.ts`.
+- The test harness carries the agent's abort `signal` and records `ctx.ui.custom` calls; new wiring tests cover `/prism reload` mid-stream, aborted/errored messages, Esc-cut tools, `session_shutdown`, the bare `/prism` card, and a read in flight across `/prism off → on`.
+
 ## [0.3.0] - 2026-12-02
 
 ### Added

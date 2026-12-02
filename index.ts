@@ -170,6 +170,8 @@ export default function prism(pi: ExtensionAPI, timers: Timers = SYSTEM_TIMERS, 
 				: last?.role === "assistant" && last.stopReason === "error"
 					? "failed"
 					: "done";
+		// A run that ended has no running tools whatever the event order; a ◐ must never grow during idle.
+		tools.running.clear();
 		tps.abort();
 		stopAll();
 		refreshGit();
@@ -216,7 +218,9 @@ export default function prism(pi: ExtensionAPI, timers: Timers = SYSTEM_TIMERS, 
 	});
 	pi.on("message_end", (event) => {
 		if (event.message.role !== "assistant") return;
-		tps.end(event.message.usage.output, Date.now());
+		// A message cut short (Esc) or failed is not a speed sample: its tokens are a chars/4 guess, not the provider's count.
+		if (event.message.stopReason === "aborted" || event.message.stopReason === "error") tps.abort();
+		else tps.end(event.message.usage.output, Date.now());
 		stopFast();
 		repaint();
 	});
@@ -239,7 +243,7 @@ export default function prism(pi: ExtensionAPI, timers: Timers = SYSTEM_TIMERS, 
 			if (cmd === "reload") {
 				const loaded = loadConfig((pi.getSettings() as { piPrism?: unknown }).piPrism);
 				cfg = loaded.cfg;
-				tps = new Tps(cfg.tps.sparkline);
+				tps = tps.restart(cfg.tps.sparkline);
 				install();
 				notifyWarnings(c, loaded.warnings);
 				if (loaded.warnings.length === 0) c.ui.notify("prism reloaded", "info");

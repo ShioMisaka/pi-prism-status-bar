@@ -57,9 +57,21 @@ export class Tps {
 		this.chars = 0;
 	}
 
-	/** Streaming stopped without a `message_end` (Esc / error). */
+	/** Streaming stopped without a completed message (Esc / error): nothing is recorded for it. */
 	abort(): void {
 		this.streaming = false;
+	}
+
+	/**
+	 * A fresh sampler for `sparkLen` — history empty — that keeps measuring the message now streaming, so a
+	 * settings reload mid-message loses neither the live gauge nor the sample.
+	 */
+	restart(sparkLen: number): Tps {
+		const next = new Tps(sparkLen, this.winLen, this.allLen);
+		next.streaming = this.streaming;
+		next.firstMs = this.firstMs;
+		next.chars = this.chars;
+		return next;
 	}
 
 	delta(chars: number, now: number): void {

@@ -88,3 +88,14 @@ test("loadConfig: a non-object namespace → one warning and full defaults", () 
 		assert.ok(r.warnings[0]!.startsWith("piPrism: expected an object"));
 	}
 });
+
+test("loadConfig: inverted threshold pairs fall back to the default pair with a warning; equal thresholds are allowed", () => {
+	const r = loadConfig({ context: { warn: 90, danger: 80, barWidth: 6 }, cache: { good: 50, ok: 80 } });
+	assert.deepEqual(r.cfg.context, { warn: 50, danger: 80, barWidth: 6 });
+	assert.deepEqual(r.cfg.cache, { good: 80, ok: 50 });
+	assert.deepEqual(r.warnings, [
+		"piPrism.context: warn (90) is above danger (80); using 50 / 80",
+		"piPrism.cache: good (50) is below ok (80); using 80 / 50",
+	]);
+	assert.deepEqual(loadConfig({ context: { warn: 80, danger: 80 }, cache: { good: 50, ok: 50 } }).warnings, []);
+});

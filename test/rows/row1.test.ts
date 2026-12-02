@@ -45,7 +45,7 @@ test("row1: context colors follow thresholds; a non-top thinking level uses the 
 
 test("row1: the top thinking level is a bold rainbow", () => {
 	const text = row1Segs({ ...row1In, thinking: "max", top: true })[0]!.text;
-	assert.ok(text.includes(`\x1b[1m${rainbow("(max)", T, plainBrush(T))}\x1b[22m`));
+	assert.ok(text.includes(`\x1b[1m${rainbow("(max)", T, plainBrush(T).color)}\x1b[22m`));
 	assert.equal(plain(text), `${MODEL}  GLM-5.4(max)`);
 });
 
@@ -97,6 +97,9 @@ test("row1: the working-tree status follows the branch as `(+8 -8·?1)`; zero an
 	// An unborn HEAD has no line counts (git cannot diff against it): only the untracked count remains.
 	assert.equal(withStatus({ added: null, deleted: null, untracked: 1 }), `${head}${GIT} main (?1)`);
 	assert.equal(withStatus({ added: 0, deleted: 0, untracked: 0 }), row1Text());
+	// A half git could not read is unknown (null) and left out like a zero, never shown as `?0`.
+	assert.equal(withStatus({ added: 3, deleted: 1, untracked: null }), `${head}${GIT} main (+3 -1)`);
+	assert.equal(withStatus({ added: null, deleted: null, untracked: null }), row1Text());
 	assert.equal(withStatus(null), row1Text());
 	assert.equal(withStatus(undefined), row1Text());
 	assert.equal(
@@ -122,6 +125,7 @@ test("row1: additions are success-green, deletions error-red, untracked warning-
 		),
 	);
 	assert.equal(gitStatusText({ added: 0, deleted: 0, untracked: 0 }, plainBrush(T)), "");
+	assert.equal(gitStatusText({ added: null, deleted: null, untracked: null }, plainBrush(T)), "");
 });
 
 test("row1: the status is the first thing to go when the row narrows — the branch name survives one step longer", () => {

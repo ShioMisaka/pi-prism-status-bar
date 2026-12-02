@@ -4,7 +4,7 @@
 	"linter": {
 		"enabled": true,
 		"rules": {
-			"recommended": true,
+			"preset": "recommended",
 			"style": {
 				// arr[i]! is used throughout, as in pi itself
 				"noNonNullAssertion": "off",

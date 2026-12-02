@@ -9,7 +9,8 @@ import { execFile } from "node:child_process";
 export interface GitStatus {
 	added: number | null;
 	deleted: number | null;
-	untracked: number;
+	/** Untracked entries, or `null` when git could not list them. */
+	untracked: number | null;
 }
 
 /** Runs git with `args` in `cwd`; `null` on any failure (not a repository, git missing). Substitutable so tests can script it. */
@@ -17,6 +18,9 @@ export type GitRunner = (args: string[], cwd: string) => Promise<string | null>;
 
 /** How often the footer re-reads the working tree, so edits made outside pi show up without a run. */
 export const GIT_POLL_MS = 5000;
+
+/** A `git` call killed after this long reads as unknown: a wedged git must not pin the reader busy for the session. */
+export const GIT_TIMEOUT_MS = 30_000;
 
 /** The empty tree: `git diff` against it stands in for HEAD in a repository without commits. */
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -43,7 +47,8 @@ export function countUntracked(out: string): number {
 /**
  * The working tree's status for `cwd`. Two reads run side by side — the line counts from `git diff --numstat HEAD`,
  * the untracked entries from `ls-files` (over the whole repository: without `:/` it stops at `cwd`) — and a HEAD
- * that cannot be diffed (a repository without commits) falls back to the empty tree.
+ * that cannot be diffed (a repository without commits) falls back to the empty tree. A half that fails reads as
+ * unknown (`null`), never as zero.
  */
 export async function readGitStatus(run: GitRunner, cwd: string): Promise<GitStatus> {
 	const [head, others] = await Promise.all([
@@ -53,7 +58,7 @@ export async function readGitStatus(run: GitRunner, cwd: string): Promise<GitSta
 	const numstat = head ?? (await run(["diff", "--numstat", EMPTY_TREE], cwd));
 	return {
 		...(numstat === null ? { added: null, deleted: null } : parseNumstat(numstat)),
-		untracked: countUntracked(others ?? ""),
+		untracked: others === null ? null : countUntracked(others),
 	};
 }
 
@@ -63,7 +68,7 @@ export const SYSTEM_GIT: GitRunner = (args, cwd) =>
 		execFile(
 			"git",
 			["--no-optional-locks", ...args],
-			{ cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+			{ cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: GIT_TIMEOUT_MS, killSignal: "SIGKILL" },
 			(error, stdout) => resolve(error ? null : stdout),
 		);
 	});
@@ -75,14 +80,14 @@ export interface GitReader {
 	stop(): void;
 	/** The last read for `key`, or `null` — a render never waits for one. */
 	for(key: string): GitStatus | null;
-	/** Outside a repository: the old status goes. */
+	/** Outside a repository: the old status goes, and like `stop()` a read in flight lands nowhere. */
 	clear(): void;
 }
 
 /**
  * The working-tree read behind the branch name. A render only ever sees `for()`: the last read that landed, for
- * the directory it was taken in. `stop()` bumps a generation, so a read still in flight is recognised as stale
- * when it lands — whether or not a new footer has started reading again meanwhile.
+ * the directory it was taken in. `stop()` and `clear()` bump a generation, so a read still in flight is recognised
+ * as stale when it lands — whether or not a new footer has started reading again meanwhile.
  */
 export function gitReader(run: GitRunner, repaint: () => void): GitReader {
 	let current: { key: string; status: GitStatus } | undefined;
@@ -109,14 +114,17 @@ export function gitReader(run: GitRunner, repaint: () => void): GitReader {
 				if (next && next.gen === gen) refresh(next.key);
 			});
 	};
+	// `stop()` and `clear()` both retire whatever is in flight or queued; `clear()` also forgets the last status.
+	const retire = (): void => {
+		gen++;
+		queued = undefined;
+	};
 	return {
 		refresh,
-		stop: () => {
-			gen++;
-			queued = undefined;
-		},
+		stop: retire,
 		for: (key) => (current?.key === key ? current.status : null),
 		clear: () => {
+			retire();
 			current = undefined;
 		},
 	};

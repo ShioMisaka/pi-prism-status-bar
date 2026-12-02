@@ -2,7 +2,7 @@
 
 A three-row status bar for the [pi](https://pi.dev) coding agent: identity, this run's tools, and runtime stats — with a self-measured **tokens-per-second meter colored across ten speed tiers**.
 
-```
+```text
    GLM-5.4(max)  󰆼 █░░░░░░░░░ 13.8%  󰉋 .pi   main 
  󱁤  ✓ bash ×16 · ✓ web-search-prime_web_search_prime ×1 · ✗ bash ×1 · ◐ read 3.0s
  󰐰  ✓ 3m 24s · cache 98% · turns 13 · 󰥔 2h 32m · 󱁤 84 · 󰒠 3.9M ·  ▃█▂▃▄▄▆▁▁█▆▂ 96 tps · μ 94 · p95 115
@@ -21,21 +21,21 @@ Requires pi ≥ 1.7 (verified on 1.7.0) and a [Nerd Font](https://www.nerdfonts.
 ## What it shows
 
 | Row | Contents |
-|---|---|
+| --- | --- |
 | 1 Identity | model, thinking level (a bold rainbow on the model's highest level, otherwise the theme color; hidden on models without reasoning), context bar + % (accent → warning → error at `warn` / `danger`), working directory, git branch and — while the tree is dirty — its status `(+8 -8·?1)`: lines added in green and lines deleted in red against HEAD (staged and unstaged together), untracked entries in yellow; zero and unknown counts are left out |
 | 2 Tools | this run's tool calls grouped by name and outcome (`✓` / `✗` / `◐` with elapsed); finished groups fold into `+N` beyond `maxGroups`, running tools are always listed; a tool cut short by Esc is not counted as a failure |
 | 3 Runtime | run status and elapsed, last-turn cache hit rate, LLM turns, session duration, session tool calls, session tokens, tps |
 
 Row 1 is drawn as blocks joined by powerline separators. The context, directory and branch blocks are tinted with the color of what they show — the tints come from the theme, so they follow light and dark themes and change with the context threshold — while the model block sits on a fixed slate (`#283447`; `#d0d8e5` under light themes) so it anchors the row. Rows 2 and 3 start one cell in, so every row's icon lines up with the model's. Set `"style": "plain"` for text only, flush left.
 
-The working-tree status is read in the background — `git diff --numstat HEAD` and `git ls-files --others`, never on the render path — when the footer installs, after every tool call and run, on a branch switch, and every 5 s while idle, so edits made outside pi show up too. An untracked directory counts as one entry, like `git status`; a repository without commits shows untracked entries only.
+The working-tree status is read in the background — `git diff --numstat HEAD` and `git ls-files --others`, never on the render path — when the footer installs, after every tool call and run, on a branch switch, and every 5 s while idle, so edits made outside pi show up too. An untracked directory counts as one entry, like `git status`; a repository without commits shows untracked entries only. A `git` call that fails or is killed (after 30 s) reads as unknown — that count is left out, never shown as zero. Submodule pointer changes are not line changes and are not shown.
 
 On narrow terminals each row drops its least important segments first — the status goes before the branch name does — and nothing ever wraps.
 
 ## Icons
 
 | Element | Nerd Font | ASCII |
-|---|---|---|
+| --- | --- | --- |
 | Model | `nf-oct-cpu` | — |
 | Context | `nf-md-database` | `ctx` |
 | Directory | `nf-md-folder` | — |
@@ -49,7 +49,7 @@ On narrow terminals each row drops its least important segments first — the st
 ## Speed tiers
 
 | tps | Tier | Color (dark / light) |
-|---|---|---|
+| --- | --- | --- |
 | 0–39 | Slow | `#ff6b57` / `#d8482f` |
 | 40–69 | Moderate | `#f5b944` / `#b6791a` |
 | 70–149 | Smooth | `#3ecf8e` / `#0f9d6c` |
@@ -65,7 +65,7 @@ The variant follows the theme's appearance, so colors stay readable on light bac
 
 ## Configure
 
-Settings live under `piPrism` in `~/.pi/agent/settings.json` (or a project `.pi/settings.json`). Every key is optional; invalid values fall back to the default and are merged into a single warning notification.
+Settings live under `piPrism` in `~/.pi/agent/settings.json` (or a project `.pi/settings.json`). Every key is optional; invalid values fall back to the default and are merged into a single warning notification; unknown keys are ignored silently. Two thresholds given out of order (`context.warn` above `danger`, `cache.good` below `ok`) fall back to the default pair with a warning.
 
 ```json
 {
@@ -82,13 +82,13 @@ Settings live under `piPrism` in `~/.pi/agent/settings.json` (or a project `.pi/
 ```
 
 | Key | Default | Range | Meaning |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `enabled` | `true` | boolean | `false` restores pi's footer |
 | `icons` | `"nerd"` | `"nerd"` \| `"ascii"` | `ascii` needs no Nerd Font |
 | `style` | `"blocks"` | `"blocks"` \| `"plain"` | row 1 as tinted blocks with powerline separators, or text only (always plain with `ascii` icons) |
-| `context.warn` / `context.danger` | 50 / 80 | 0–100 | context bar color thresholds (%) |
+| `context.warn` / `context.danger` | 50 / 80 | 0–100 | context bar color thresholds (%) (warn ≤ danger) |
 | `context.barWidth` | 10 | 3–20 | context bar cells |
-| `cache.good` / `cache.ok` | 80 / 50 | 0–100 | cache hit color thresholds (%) |
+| `cache.good` / `cache.ok` | 80 / 50 | 0–100 | cache hit color thresholds (%) (ok ≤ good) |
 | `tools.maxGroups` | 4 | 1–10 | groups shown before `+N` |
 | `tps.enabled` | `true` | boolean | disables measurement and the tps segment |
 | `tps.sparkline` | 12 | 4–24 | sparkline bars |
@@ -98,11 +98,11 @@ Settings live under `piPrism` in `~/.pi/agent/settings.json` (or a project `.pi/
 
 - `/prism` — config summary, the speed tiers in their real colors, and current avg / μ / p95 (any key closes)
 - `/prism on` / `/prism off` — show / restore pi's footer (current session only; not written back to settings)
-- `/prism reload` — re-read settings (restarts the speed sampler, so avg / μ / p95 start over)
+- `/prism reload` — re-read settings (restarts the speed sampler, so avg / μ / p95 start over, but a message still streaming keeps its measurement — spinner and sample)
 
 ## How tps is measured
 
-Per assistant message, from the **first streamed delta** (so time-to-first-token does not count), text, thinking and tool-call deltas are counted as `chars / 4` tokens while streaming, and the provider's `usage.output` replaces the estimate when the message ends. Messages shorter than 0.1 s are not sampled. `avg` is the rolling 60 s window, `μ` and `p95` are session-wide. The live gauge scales to the session peak with a floor of 40 tps.
+Per assistant message, from the **first streamed delta** (so time-to-first-token does not count), text, thinking and tool-call deltas are counted as `chars / 4` tokens while streaming, and the provider's `usage.output` replaces the estimate when the message ends. Messages shorter than 0.1 s are not sampled. A message that ends aborted (Esc) or in error is not sampled either — its token count would be a `chars / 4` guess, not the provider's. `avg` is the rolling 60 s window, `μ` and `p95` are session-wide. The live gauge scales to the session peak with a floor of 40 tps.
 
 ## Develop
 

@@ -101,3 +101,18 @@ test("Tps.reset clears everything", () => {
 		[0, 0, 0, 0, false, null],
 	);
 });
+
+test("Tps.restart: a fresh sampler with empty history that keeps measuring the message in flight", () => {
+	const t = new Tps(12);
+	t.start();
+	t.delta(400, 1000);
+	t.win.push({ v: 1, t: 0 });
+	const next = t.restart(8);
+	assert.equal(next.sparkLen, 8);
+	assert.equal(next.all.length, 0);
+	assert.equal(next.win.length, 0);
+	assert.equal(next.streaming, true);
+	assert.equal(next.live(2000), 100, "the live gauge carries over: 400 chars ≈ 100 tokens in 1 s");
+	assert.equal(next.end(100, 2000), 100, "and the message still lands its sample");
+	assert.equal(t.streaming, true, "the old sampler is left untouched");
+});

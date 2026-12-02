@@ -41,9 +41,12 @@ export function harness(settings: () => unknown = () => ({}), options: { branch?
 			intervals.delete(handle);
 		},
 	};
+	const customCalls: { options: unknown; component: unknown }[] = [];
 	const ctx = {
 		mode: "tui",
 		cwd: "/home/me/.pi",
+		/** The agent's abort signal, as pi hands it to handlers: a run that was Esc'd has it aborted. */
+		signal: { aborted: false },
 		model: undefined as (ReasoningCapable & { id?: string; name?: string }) | undefined,
 		thinkingLevel: undefined as ThinkingLevel | undefined,
 		getContextUsage: (): { tokens: number; contextWindow: number; percent: number | null } => ({
@@ -79,7 +82,10 @@ export function harness(settings: () => unknown = () => ({}), options: { branch?
 			notify: (message: string, level: string) => {
 				toasts.push([message, level]);
 			},
-			custom: async () => {},
+			custom: async (factory: (...args: unknown[]) => unknown, options: unknown) => {
+				// pi's contract: the factory gets (tui, theme, keybindings, done) and yields the component.
+				customCalls.push({ options, component: await factory(tui, T, {}, () => {}) });
+			},
 		},
 	};
 	prism(
@@ -105,6 +111,7 @@ export function harness(settings: () => unknown = () => ({}), options: { branch?
 		intervals,
 		renders,
 		toasts,
+		customCalls,
 		fire,
 		prism: () => commands.get("prism")!.handler,
 		footer: () => footer,
@@ -132,6 +139,12 @@ export function harness(settings: () => unknown = () => ({}), options: { branch?
 export const rowWith = (rows: string[], re: RegExp): string => {
 	const hit = rows.map(plain).find((r) => re.test(r));
 	assert.ok(hit, `no row matches ${re}`);
+	return hit;
+};
+/** The first row whose plain text starts with `prefix` (row 3 by its icon, say) — no regex needed for a fixed prefix. */
+export const rowStarting = (rows: string[], prefix: string): string => {
+	const hit = rows.map(plain).find((r) => r.startsWith(prefix));
+	assert.ok(hit, `no row starts with ${JSON.stringify(prefix)}`);
 	return hit;
 };
 export const LEAD = " "; // under blocks (the default style) rows 2 and 3 start one cell in, under row 1's first block
