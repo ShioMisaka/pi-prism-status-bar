@@ -762,6 +762,20 @@ export default function prism(pi: ExtensionAPI): void {
 	const stopSlow = (): void => { if (slow) clearInterval(slow); slow = undefined; };
 	const stopFast = (): void => { if (fast) clearInterval(fast); fast = undefined; };
 	const stopAll = (): void => { stopSlow(); stopFast(); };
+	const startSlow = (): void => {
+		stopSlow();
+		if (!host) return;
+		slow = setInterval(repaint, 1000);
+		slow.unref();
+	};
+	const startFast = (): void => {
+		if (fast || !host) return;
+		fast = setInterval(() => {
+			spin++;
+			repaint();
+		}, 200);
+		fast.unref();
+	};
 
 	// `getEntries()` allocates a copy on every call, so the stats are cached per (session, leaf); every append moves the leaf.
 	const sessionStatsCached = (): SessStats | null => {
@@ -819,7 +833,13 @@ export default function prism(pi: ExtensionAPI): void {
 	};
 
 	const install = (): void => {
-		if (ctx?.mode === "tui") ctx.ui.setFooter(cfg.enabled ? factory : undefined);
+		if (ctx?.mode !== "tui") return;
+		ctx.ui.setFooter(cfg.enabled ? factory : undefined);
+		// `setFooter` disposes the previous footer, which clears the timers; resume them when a run is in flight.
+		if (run.status === "running") {
+			startSlow();
+			if (tps.streaming) startFast();
+		}
 	};
 
 	const reset = (): void => {
@@ -846,11 +866,8 @@ export default function prism(pi: ExtensionAPI): void {
 		Object.assign(run, newRun(), { status: "running", startMs: Date.now() });
 		tools.running.clear();
 		tools.done.clear();
-		stopSlow();
-		if (host) {
-			slow = setInterval(repaint, 1000);
-			slow.unref();
-		}
+		stopAll();
+		startSlow();
 		repaint();
 	});
 	pi.on("agent_end", (event) => {
@@ -889,13 +906,7 @@ export default function prism(pi: ExtensionAPI): void {
 		if (event.message.role !== "assistant" || !cfg.tps.enabled || !host) return;
 		tps.start();
 		spin = 0;
-		if (!fast) {
-			fast = setInterval(() => {
-				spin++;
-				repaint();
-			}, 200);
-			fast.unref();
-		}
+		startFast();
 		repaint();
 	});
 	pi.on("message_update", (event) => {
