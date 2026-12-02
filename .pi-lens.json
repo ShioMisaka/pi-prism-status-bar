@@ -1,0 +1,13 @@
+{
+	"rules": {
+		"line-length": { "threshold": 120 },
+		"style": {
+			"disable": [
+				"no-non-null-assertion",
+				"ast-grep:no-non-null-assertion",
+				"nested-ternary",
+				"ast-grep:nested-ternary"
+			]
+		}
+	}
+}
