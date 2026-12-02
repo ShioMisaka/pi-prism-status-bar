@@ -1,6 +1,7 @@
 import type { ExtensionAPI, Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
 import { foregroundAnsi, mixColors, parseColor, truncateToWidth, visibleWidth, type Color } from "@earendil-works/pi-tui";
 import { basename } from "node:path";
+import type { Focusable } from "@earendil-works/pi-tui";
 
 // pi-prism-status-bar — three-row status bar with a ten-tier tps meter for the pi coding agent.
 // Pure functions are exported for `node --test`; the default export wires them into pi.
@@ -663,4 +664,61 @@ export function row3(
 	const t = tpsSeg(d.tps, cfg, theme, spin);
 	if (t) out.push(t);
 	return out;
+}
+
+// ── /prism overlay ───────────────────────────────────────────────────────
+
+const TIER_SAMPLES = [20, 40, 70, 150, 200, 300, 500, 800, 1000, 2500] as const;
+
+/** Read-only info card shown through `ctx.ui.custom(…, { overlay: true })`; any key closes it. */
+export class PrismCard implements Focusable {
+	readonly width = 46;
+	focused = false;
+
+	// Explicit fields, not parameter properties: `erasableSyntaxOnly` (and Node's type stripping) reject them.
+	private readonly cfg: Config;
+	private readonly theme: Theme;
+	private readonly nowLine: string;
+	private readonly done: () => void;
+
+	constructor(cfg: Config, theme: Theme, nowLine: string, done: () => void) {
+		this.cfg = cfg;
+		this.theme = theme;
+		this.nowLine = nowLine;
+		this.done = done;
+	}
+
+	handleInput(_data: string): void {
+		this.done();
+	}
+
+	render(_width: number): readonly string[] {
+		const th = this.theme;
+		const inner = this.width - 2;
+		const frame = (s: string) => `${th.fg("borderMuted", "│")}${s}${" ".repeat(Math.max(0, inner - visibleWidth(s)))}${th.fg("borderMuted", "│")}`;
+		const label = (name: string, rest: string) => frame(` ${th.fg("muted", name.padEnd(8))}${rest}`);
+		const onOff = (b: boolean) => th.fg(b ? "success" : "error", b ? "on" : "off");
+		const lines = [
+			th.fg("borderMuted", `╭${"─".repeat(inner)}╮`),
+			frame(` ${th.fg("accent", th.bold("prism"))}`),
+			frame(""),
+			label("enabled", `${onOff(this.cfg.enabled)}      ${th.fg("muted", "icons")} ${this.cfg.icons}`),
+			label("context", `warn ${this.cfg.context.warn} · danger ${this.cfg.context.danger} · bar ${this.cfg.context.barWidth}`),
+			label("cache", `good ${this.cfg.cache.good} · ok ${this.cfg.cache.ok}`),
+			label("tools", `maxGroups ${this.cfg.tools.maxGroups}`),
+			label("tps", `${onOff(this.cfg.tps.enabled)} · sparkline ${this.cfg.tps.sparkline} · gauge ${this.cfg.tps.gauge}`),
+			frame(""),
+			frame(` ${th.fg("muted", "Speed tiers")}`),
+		];
+		for (const [i, t] of TIERS.entries()) {
+			const next = TIERS[i + 1];
+			const range = next ? `${t.from}–${next.from - 1}` : `≥ ${t.from}`;
+			const v = TIER_SAMPLES[i]!;
+			lines.push(frame(` ${paintTps("██", v, th)} ${th.fg("text", t.label.padEnd(10))}${th.fg("muted", range.padEnd(10))}${tpsNum(v, th)}`));
+		}
+		lines.push(frame(` ${th.fg("muted", "now")}     ${this.nowLine}`));
+		lines.push(frame(` ${th.fg("dim", "Esc to close")}`));
+		lines.push(th.fg("borderMuted", `╰${"─".repeat(inner)}╯`));
+		return lines;
+	}
 }

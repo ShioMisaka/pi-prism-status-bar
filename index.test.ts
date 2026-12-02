@@ -3,12 +3,12 @@ import { test } from "node:test";
 import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import type { RunState, Seg, SessStats, TpsView } from "./index.ts";
-import { DEFAULTS, ICONS, TIERS, bar, fit, fmtDuration, fmtTps, fmtTokens, gauge, gradient, loadConfig, newRun, newToolState, paintTps, PRISM_VERSION, renderRows, row1, row2, row3, ROW_SEPS, safeFg, seg, sessionStats, sparkline, Tps, toolSeg, tokEst, tpsNum, tierAnsi, tierOf } from "./index.ts";
+import { DEFAULTS, ICONS, TIERS, bar, fit, fmtDuration, fmtTps, fmtTokens, gauge, gradient, loadConfig, newRun, newToolState, paintTps, PrismCard, PRISM_VERSION, renderRows, row1, row2, row3, ROW_SEPS, safeFg, seg, sessionStats, sparkline, Tps, toolSeg, tokEst, tpsNum, tierAnsi, tierOf } from "./index.ts";
 
 /** Structural stand-in for pi's Theme: colors by 256-index, throws on unknown tokens like the real one. */
 function mockTheme(ap: "dark" | "light" = "dark", mode: "truecolor" | "256color" = "truecolor"): Theme {
 	const idx: Record<string, number> = {
-		text: 7, muted: 8, dim: 8, accent: 13, success: 2, warning: 3, error: 1,
+		text: 7, muted: 8, dim: 8, borderMuted: 8, accent: 13, success: 2, warning: 3, error: 1,
 		mdLink: 12, bashMode: 6, thinkingOff: 8, thinkingMinimal: 14, thinkingLow: 14, thinkingMedium: 13,
 		thinkingHigh: 13, thinkingXhigh: 5, thinkingMax: 1,
 	};
@@ -529,4 +529,27 @@ test("row1: thresholds are inclusive at warn and danger", () => {
 test("renderRows: drops empty lines", () => {
 	assert.deepEqual(renderRows([[seg("a", 1)], [], [seg("b", 1)]], 10), ["a", "b"]);
 	assert.deepEqual(renderRows([[], [], []], 10, ROW_SEPS), []);
+});
+
+test("PrismCard: fixed-width framed card with config summary, ten tier rows, stats line; any key closes", () => {
+	let closed = false;
+	const card = new PrismCard(DEFAULTS, T, "avg 96 · μ 94 · p95 115", () => {
+		closed = true;
+	});
+	const lines = card.render(80);
+	assert.equal(lines.length, 23);
+	assert.ok(lines.every((l) => visibleWidth(l) === card.width));
+	const text = lines.map(plain);
+	assert.ok(text[1]!.includes("prism"));
+	assert.ok(text[3]!.includes("enabled on") && text[3]!.includes("icons nerd"));
+	assert.ok(text[4]!.includes("warn 50 · danger 80 · bar 10"));
+	assert.ok(text[7]!.includes("sparkline 12 · gauge 11"));
+	assert.ok(text[9]!.includes("Speed tiers"));
+	assert.ok(text[10]!.includes("Slow") && text[10]!.includes("0–39"));
+	assert.ok(text[19]!.includes("Ultra") && text[19]!.includes("≥ 2000") && text[19]!.includes("✦"));
+	assert.ok(text[20]!.includes("avg 96 · μ 94 · p95 115"));
+	assert.ok(text[21]!.includes("Esc"));
+	card.handleInput("x");
+	assert.ok(closed);
+	assert.equal(card.focused, false);
 });
