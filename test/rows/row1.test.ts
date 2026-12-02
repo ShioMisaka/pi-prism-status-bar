@@ -1,0 +1,262 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { Theme } from "@earendil-works/pi-coding-agent";
+import { backgroundAnsi, rgbColor, visibleWidth } from "@earendil-works/pi-tui";
+import { DEFAULTS } from "../../src/config.ts";
+import type { GitStatus } from "../../src/git.ts";
+import { gitStatusText, row1 } from "../../src/rows/row1.ts";
+import { fit, renderRows, type Seg } from "../../src/segments.ts";
+import { plainBrush } from "../../src/theme.ts";
+import { rainbow, type ThinkingLevel } from "../../src/thinking.ts";
+import { blocksOf, coveredCells } from "../support/cells.ts";
+import { PLAIN, row1In, row1Row, row1Segs, row1Text, w1 } from "../support/fixtures.ts";
+import { ARROW, CTX, DIR, GIT, MODEL, mockTheme, paint, plain, T } from "../support/theme.ts";
+
+test("row1: full render, unknown context, home dir, detached HEAD, no thinking, ascii", () => {
+	const r = row1Segs();
+	assert.equal(row1Text(), `${MODEL}  GLM-5.4(high) ${CTX} █░░░░░░░░░ 13.8% ${DIR} .pi ${GIT} main`);
+	assert.equal(
+		row1Text({ ...row1In, pct: null }),
+		`${MODEL}  GLM-5.4(high) ${CTX} ────────── ? ${DIR} .pi ${GIT} main`,
+	);
+	assert.equal(
+		row1Text({ ...row1In, pct: 91.2, cwd: "/home/me", branch: "detached" }),
+		`${MODEL}  GLM-5.4(high) ${CTX} █████████░ 91.2% ${DIR} ~ ⚠ detached`,
+	);
+	assert.equal(
+		row1Text({ ...row1In, thinking: undefined, branch: null }),
+		`${MODEL}  GLM-5.4 ${CTX} █░░░░░░░░░ 13.8% ${DIR} .pi`,
+	);
+	assert.equal(row1Text(row1In, { ...PLAIN, icons: "ascii" }), "GLM-5.4(high) ctx #--------- 13.8% .pi git: main");
+	// The branch carries its icon and nothing else: no leading-space hack.
+	assert.equal(plain(r[3]!.text), `${GIT} main`);
+	assert.equal(r[3]!.w, 6);
+	assert.equal(row1Row().tail, undefined);
+});
+
+test("row1: context colors follow thresholds; a non-top thinking level uses the theme's own colorizer", () => {
+	const warn = fit(row1Segs({ ...row1In, pct: 60 }), 999, " ");
+	assert.ok(warn.includes(`${paint("warning", "██████░░░░ ")}${paint("warning", "60.0%")}`));
+	assert.ok(row1Segs({ ...row1In, pct: 85 })[1]!.text.includes(paint("error", "█████████░ ")));
+	assert.ok(row1Segs()[0]!.text.includes(paint("thinkingHigh", "(high)")));
+	// Even the level named `max` stays in theme colors when it is not this model's top level.
+	assert.ok(row1Segs({ ...row1In, thinking: "max" })[0]!.text.includes(paint("thinkingMax", "(max)")));
+});
+
+test("row1: the top thinking level is a bold rainbow", () => {
+	const text = row1Segs({ ...row1In, thinking: "max", top: true })[0]!.text;
+	assert.ok(text.includes(`\x1b[1m${rainbow("(max)", T, plainBrush(T))}\x1b[22m`));
+	assert.equal(plain(text), `${MODEL}  GLM-5.4(max)`);
+});
+
+test("row1: each segment names the theme colour it is drawn in — the block's tint, except the identity block's fixed slate", () => {
+	const tints = (pct: number | null, branch = "main" as string | null) =>
+		row1Segs({ ...row1In, pct, branch }).map((s) => s.tint);
+	assert.deepEqual(tints(13.8), ["text", "accent", "mdLink", "bashMode"]);
+	assert.deepEqual(tints(60), ["text", "warning", "mdLink", "bashMode"]);
+	assert.deepEqual(tints(95), ["text", "error", "mdLink", "bashMode"]);
+	assert.deepEqual(tints(null, "detached"), ["text", "dim", "mdLink", "warning"]);
+});
+
+test("row1: degrades branch → directory → 5-cell bar → percent only → model", () => {
+	const r = row1Segs();
+	const [model, ctx, dir, branch] = [...r] as [Seg, Seg, Seg, Seg];
+	const mid = ctx.fallback!()!;
+	const min = mid.fallback!()!;
+	const at = (width: number) => plain(fit(r, width, " "));
+	assert.equal(
+		at(w1(model, ctx, dir, branch)),
+		`${MODEL}  GLM-5.4(high) ${CTX} █░░░░░░░░░ 13.8% ${DIR} .pi ${GIT} main`,
+	);
+	assert.equal(at(w1(model, ctx, dir, branch) - 1), `${MODEL}  GLM-5.4(high) ${CTX} █░░░░░░░░░ 13.8% ${DIR} .pi`);
+	assert.equal(at(w1(model, ctx, dir) - 1), `${MODEL}  GLM-5.4(high) ${CTX} █░░░░░░░░░ 13.8%`);
+	assert.equal(at(w1(model, mid)), `${MODEL}  GLM-5.4(high) ${CTX} █░░░░ 14%`);
+	assert.equal(at(w1(model, min)), `${MODEL}  GLM-5.4(high) ${CTX} 14%`);
+	assert.equal(at(w1(model)), `${MODEL}  GLM-5.4(high)`);
+	assert.ok(at(w1(model) - 1).endsWith("…"));
+});
+
+test("row1: thresholds are inclusive at warn and danger; the icon shares the bar's color (dim when unknown)", () => {
+	const ctxText = (pct: number | null) => row1Segs({ ...row1In, pct })[1]!.text;
+	assert.ok(ctxText(50).startsWith(paint("warning", `${CTX} `)));
+	assert.ok(ctxText(49.9).startsWith(paint("accent", `${CTX} `)));
+	assert.ok(ctxText(80).startsWith(paint("error", `${CTX} `)));
+	assert.ok(ctxText(79.9).startsWith(paint("warning", `${CTX} `)));
+	assert.ok(ctxText(null).startsWith(paint("dim", `${CTX} `)));
+});
+
+test("row1: the working-tree status follows the branch as `(+8 -8·?1)`; zero and unknown counts are left out, a clean tree shows nothing", () => {
+	const DIRTY: GitStatus = { added: 8, deleted: 8, untracked: 1 };
+	const head = `${MODEL}  GLM-5.4(high) ${CTX} █░░░░░░░░░ 13.8% ${DIR} .pi `;
+	const withStatus = (status: GitStatus | null | undefined) => row1Text({ ...row1In, status });
+	assert.equal(withStatus(DIRTY), `${head}${GIT} main (+8 -8·?1)`);
+	assert.equal(withStatus({ added: 8, deleted: 0, untracked: 0 }), `${head}${GIT} main (+8)`);
+	assert.equal(withStatus({ added: 0, deleted: 3, untracked: 0 }), `${head}${GIT} main (-3)`);
+	assert.equal(withStatus({ added: 0, deleted: 0, untracked: 2 }), `${head}${GIT} main (?2)`);
+	assert.equal(withStatus({ added: 8, deleted: 0, untracked: 2 }), `${head}${GIT} main (+8·?2)`);
+	// An unborn HEAD has no line counts (git cannot diff against it): only the untracked count remains.
+	assert.equal(withStatus({ added: null, deleted: null, untracked: 1 }), `${head}${GIT} main (?1)`);
+	assert.equal(withStatus({ added: 0, deleted: 0, untracked: 0 }), row1Text());
+	assert.equal(withStatus(null), row1Text());
+	assert.equal(withStatus(undefined), row1Text());
+	assert.equal(
+		row1Text({ ...row1In, cwd: "/home/me", branch: "detached", status: DIRTY }),
+		`${MODEL}  GLM-5.4(high) ${CTX} █░░░░░░░░░ 13.8% ${DIR} ~ ⚠ detached (+8 -8·?1)`,
+	);
+	assert.equal(
+		row1Text({ ...row1In, status: DIRTY }, { ...PLAIN, icons: "ascii" }),
+		"GLM-5.4(high) ctx #--------- 13.8% .pi git: main (+8 -8·?1)",
+	);
+	// One segment: the branch and its status share a block, so the branch block still degrades as a whole.
+	assert.deepEqual(
+		row1Segs({ ...row1In, status: DIRTY }).map((s) => s.tint),
+		["text", "accent", "mdLink", "bashMode"],
+	);
+});
+
+test("row1: additions are success-green, deletions error-red, untracked warning-yellow, the punctuation dim", () => {
+	const text = row1Segs({ ...row1In, status: { added: 8, deleted: 8, untracked: 1 } })[3]!.text;
+	assert.ok(
+		text.endsWith(
+			`${paint("dim", " (")}${paint("success", "+8")}${paint("dim", " ")}${paint("error", "-8")}${paint("dim", "·")}${paint("warning", "?1")}${paint("dim", ")")}`,
+		),
+	);
+	assert.equal(gitStatusText({ added: 0, deleted: 0, untracked: 0 }, plainBrush(T)), "");
+});
+
+test("row1: the status is the first thing to go when the row narrows — the branch name survives one step longer", () => {
+	const r = row1Segs({ ...row1In, status: { added: 8, deleted: 8, untracked: 1 } });
+	const [model, ctx, dir, branch] = [...r] as [Seg, Seg, Seg, Seg];
+	const short = branch.fallback!()!;
+	assert.equal(plain(short.text), `${GIT} main`);
+	const at = (width: number) => plain(fit(r, width, " "));
+	const head = `${MODEL}  GLM-5.4(high) ${CTX} █░░░░░░░░░ 13.8% ${DIR} .pi `;
+	assert.equal(at(w1(model, ctx, dir, branch)), `${head}${GIT} main (+8 -8·?1)`);
+	assert.equal(at(w1(model, ctx, dir, branch) - 1), `${head}${GIT} main`);
+	assert.equal(at(w1(model, ctx, dir, short)), `${head}${GIT} main`);
+	assert.equal(at(w1(model, ctx, dir, short) - 1), head.trimEnd());
+	// Without a status there is nothing to fall back to.
+	assert.equal(row1Segs()[3]!.fallback, undefined);
+});
+
+test("row1 blocks: text, icon and padding alike sit on the block's background; separators take their neighbours' colours", () => {
+	const r = row1Row(row1In, DEFAULTS, T);
+	assert.equal(typeof r.sep, "function");
+	const line = fit(r.segs, 200, r.sep, r.tail);
+	const cells = coveredCells(line, "dark");
+	const blocks = blocksOf(cells);
+	assert.deepEqual(
+		blocks.map((b) => b.text),
+		[` ${MODEL}  GLM-5.4(high) `, ` ${CTX} █░░░░░░░░░ 13.8% `, ` ${DIR} .pi `, ` ${GIT} main `],
+	);
+	// Each block has its own colour, and the identity block is the one fixed colour — the slate #283447 — on which the icon and the name keep their theme colours.
+	assert.equal(new Set(blocks.map((b) => b.bg)).size, 4);
+	assert.equal(blocks[0]!.bg, "2;40;52;71");
+	assert.deepEqual(
+		cells.slice(0, 2).map((c) => [c.ch, c.fg]),
+		[
+			[" ", null],
+			[MODEL, "5;8"],
+		],
+	);
+	// A separator is drawn in the colour of the block it leaves, on the one it enters; the last returns to the terminal.
+	const seps = cells.filter((c) => c.ch === ARROW);
+	assert.deepEqual(
+		seps.map((c) => [c.fg, c.bg]),
+		[
+			[blocks[0]!.bg, blocks[1]!.bg],
+			[blocks[1]!.bg, blocks[2]!.bg],
+			[blocks[2]!.bg, blocks[3]!.bg],
+			[blocks[3]!.bg, null],
+		],
+	);
+	// A cell of padding on each side of every block, plus the closing separator.
+	assert.equal(visibleWidth(line), w1(...row1Segs()) + 2 * 4 + 1);
+	assert.ok(!line.includes("\x1b[0m"), "no piece issues a full reset");
+	// The level colour, the rainbow and the unknown-context form are pieces like any other.
+	for (const d of [
+		{ ...row1In, thinking: "max" as ThinkingLevel, top: true },
+		{ ...row1In, pct: null },
+		{ ...row1In, branch: "detached" },
+	]) {
+		const v = row1Row(d, DEFAULTS, T);
+		assert.equal(blocksOf(coveredCells(fit(v.segs, 200, v.sep, v.tail), "variant")).length, 4);
+	}
+});
+
+test("row1 blocks: the identity block's slate follows the appearance and the colour mode; the tints still follow the theme", () => {
+	const modelBg = (ap: "dark" | "light", mode: "truecolor" | "256color"): string =>
+		blocksOf(coveredCells(renderRows([row1(row1In, DEFAULTS, mockTheme(ap, mode))], 200)[0]!, `${ap}/${mode}`))[0]!
+			.bg;
+	const key = (r: number, g: number, b: number, mode: "truecolor" | "256color"): string =>
+		backgroundAnsi(rgbColor(r, g, b), mode).slice("\x1b[48;".length, -1);
+	assert.equal(modelBg("dark", "truecolor"), key(0x28, 0x34, 0x47, "truecolor"));
+	assert.equal(modelBg("light", "truecolor"), key(0xd0, 0xd8, 0xe5, "truecolor"));
+	assert.equal(modelBg("dark", "256color"), key(0x28, 0x34, 0x47, "256color"));
+	// The slate is the same whatever the theme paints its surface; a tinted block is not.
+	const other = { ...T, colors: { ...T.colors, toolPendingBg: rgbColor(70, 30, 90) } } as Theme;
+	const bgs = (theme: Theme): string[] =>
+		blocksOf(coveredCells(renderRows([row1(row1In, DEFAULTS, theme)], 200)[0]!, "")).map((b) => b.bg);
+	assert.deepEqual(bgs(other).slice(0, 1), bgs(T).slice(0, 1));
+	assert.notDeepEqual(bgs(other).slice(1), bgs(T).slice(1));
+});
+
+test("row1 blocks: a shortened segment keeps its block, and the row still sheds segments in order", () => {
+	const r = row1Row(row1In, DEFAULTS, T);
+	const at = (width: number) => fit(r.segs, width, r.sep, r.tail);
+	// Full row: 57 columns. The branch (60) goes first, then the directory (70), then the context bar shortens.
+	assert.equal(visibleWidth(at(57)), 57);
+	assert.equal(
+		plain(at(57)),
+		` ${MODEL}  GLM-5.4(high) ${ARROW} ${CTX} █░░░░░░░░░ 13.8% ${ARROW} ${DIR} .pi ${ARROW} ${GIT} main ${ARROW}`,
+	);
+	assert.equal(
+		plain(at(56)),
+		` ${MODEL}  GLM-5.4(high) ${ARROW} ${CTX} █░░░░░░░░░ 13.8% ${ARROW} ${DIR} .pi ${ARROW}`,
+	);
+	assert.equal(plain(at(47)), ` ${MODEL}  GLM-5.4(high) ${ARROW} ${CTX} █░░░░░░░░░ 13.8% ${ARROW}`);
+	assert.equal(plain(at(33)), ` ${MODEL}  GLM-5.4(high) ${ARROW} ${CTX} █░░░░ 14% ${ARROW}`);
+	assert.equal(plain(at(32)), ` ${MODEL}  GLM-5.4(high) ${ARROW} ${CTX} 14% ${ARROW}`);
+	// Whatever is left of the row is still solid blocks.
+	for (const [width, count] of [
+		[57, 4],
+		[56, 3],
+		[47, 2],
+		[33, 2],
+		[32, 2],
+	] as const) {
+		assert.equal(blocksOf(coveredCells(at(width), `${width} columns`)).length, count);
+	}
+	// Only the sticky model block is left: truncated, and never wider than asked.
+	const tiny = at(9);
+	assert.ok(visibleWidth(tiny) <= 9 && plain(tiny).endsWith("…"));
+});
+
+test("row1 blocks: the status sits on the branch block like the rest of it, counts in their own colours, punctuation dim", () => {
+	const r = row1Row({ ...row1In, status: { added: 8, deleted: 8, untracked: 1 } }, DEFAULTS, T);
+	const cells = coveredCells(fit(r.segs, 200, r.sep, r.tail), "status");
+	const blocks = blocksOf(cells);
+	assert.equal(blocks.at(-1)!.text, ` ${GIT} main (+8 -8·?1) `);
+	// Within the branch block only: the model's own `GLM-5.4` has a hyphen too.
+	assert.deepEqual(
+		cells.filter((c) => "+-?".includes(c.ch) && c.bg === blocks.at(-1)!.bg).map((c) => [c.ch, c.fg, c.bg]),
+		[
+			["+", "5;2", blocks.at(-1)!.bg],
+			["-", "5;1", blocks.at(-1)!.bg],
+			["?", "5;3", blocks.at(-1)!.bg],
+		],
+	);
+	// A detached HEAD's warning block carries its status the same way.
+	const d = row1Row({ ...row1In, branch: "detached", status: { added: 1, deleted: 0, untracked: 0 } }, DEFAULTS, T);
+	assert.equal(blocksOf(coveredCells(fit(d.segs, 200, d.sep, d.tail), "detached")).at(-1)!.text, " ⚠ detached (+1) ");
+});
+
+test("row1 blocks: themes without the surface colour and `ascii` icons render plain text", () => {
+	const bare = { ...T, colors: {} } as Theme;
+	const r = row1(row1In, DEFAULTS, bare);
+	assert.equal(r.tail, undefined);
+	assert.equal(fit(r.segs, 200, r.sep, r.tail), fit(row1Segs(), 200, " "));
+	const ascii = row1(row1In, { ...DEFAULTS, icons: "ascii" }, T);
+	assert.equal(ascii.tail, undefined);
+	assert.ok(!fit(ascii.segs, 200, ascii.sep, ascii.tail).includes("\x1b[48;"));
+});

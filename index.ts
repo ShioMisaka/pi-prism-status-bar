@@ -1,24 +1,23 @@
 import { homedir } from "node:os";
-import { basename } from "node:path";
 import type {
 	ExtensionAPI,
 	ExtensionContext,
 	ReadonlyFooterDataProvider,
 	Theme,
-	ThemeAppearance,
 	ThemeColor,
 } from "@earendil-works/pi-coding-agent";
 import type { Component, Focusable, TUI } from "@earendil-works/pi-tui";
-import { type Color, parseColor, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { type Config, DEFAULTS, loadConfig } from "./src/config.ts";
-import { GIT_POLL_MS, type GitRunner, type GitStatus, gitReader, SYSTEM_GIT } from "./src/git.ts";
+import { GIT_POLL_MS, type GitRunner, gitReader, SYSTEM_GIT } from "./src/git.ts";
+import { row1 } from "./src/rows/row1.ts";
 import { Tps } from "./src/sampler.ts";
-import { closed, PRI, plain, type Row, renderRows, type Seg, seg } from "./src/segments.ts";
+import { closed, PRI, type Row, renderRows, type Seg, seg } from "./src/segments.ts";
 import { type SessStats, sessionStats } from "./src/session.ts";
 import { fmtTps, gauge, paintTps, sparkline, TIERS, tpsNum } from "./src/speed.ts";
-import { bar, cleanName, fmtDuration, fmtTokens, ICONS } from "./src/text.ts";
-import { type Brush, blockBrush, type Piece, plainBrush, powerline, safeFg, tokenColor, tonal } from "./src/theme.ts";
-import { rainbow, type ThinkingLevel, topThinkingLevel } from "./src/thinking.ts";
+import { cleanName, fmtDuration, fmtTokens, ICONS } from "./src/text.ts";
+import { safeFg } from "./src/theme.ts";
+import { topThinkingLevel } from "./src/thinking.ts";
 import { newToolState, type ToolState, toolSeg } from "./src/tools.ts";
 
 // pi-prism-status-bar — three-row status bar with a ten-tier tps meter for the pi coding agent.
@@ -26,11 +25,6 @@ import { newToolState, type ToolState, toolSeg } from "./src/tools.ts";
 
 /** Kept equal to `version` in package.json by a test. */
 export const PRISM_VERSION = "0.3.0";
-
-// ── Thinking level ───────────────────────────────────────────────────────────
-
-/** The identity block's fixed background: a dark slate that anchors the row, apart from the tinted blocks after it. Light themes get the same hue lifted. */
-const MODEL_BG: Record<ThemeAppearance, Color> = { dark: parseColor("#283447"), light: parseColor("#d0d8e5") };
 
 // ── Rows 1 and 3 ─────────────────────────────────────────────────────────────
 
@@ -57,124 +51,6 @@ export interface TpsView {
 	mu: number;
 	p95: number;
 	peak: number;
-}
-
-/** `󰆼 █░░░░░░░░░ 13.8%` → `󰆼 █░░░░ 14%` → `󰆼 14%`; icon, bar and percent share the threshold color (dim when unknown). */
-function ctxSeg(pct: number | null, cfg: Config, icon: string, piece: (tint: ThemeColor) => Piece): Seg {
-	const token: ThemeColor =
-		pct === null ? "dim" : pct >= cfg.context.danger ? "error" : pct >= cfg.context.warn ? "warning" : "accent";
-	const p = piece(token);
-	const { brush } = p;
-	// A piece's trailing space is part of the piece, so it shares the block's background.
-	const prefix = icon ? brush.fg(token, `${icon} `) : "";
-	if (pct === null) return p.make(`${prefix}${brush.fg(token, `${"─".repeat(cfg.context.barWidth)} ?`)}`, PRI.ctx);
-	const rounded = `${Math.round(pct)}%`;
-	const min = p.make(`${prefix}${brush.fg(token, rounded)}`, PRI.ctxMin);
-	const mid = p.make(
-		`${prefix}${brush.fg(token, `${bar(pct / 100, 5, cfg.icons)} `)}${brush.fg(token, rounded)}`,
-		PRI.ctxMid,
-		{ fallback: () => min },
-	);
-	return p.make(
-		`${prefix}${brush.fg(token, `${bar(pct / 100, cfg.context.barWidth, cfg.icons)} `)}${brush.fg(token, `${pct.toFixed(1)}%`)}`,
-		PRI.ctx,
-		{ fallback: () => mid },
-	);
-}
-
-/**
- * Identity row: model (+thinking level), context bar, directory, git branch and its working-tree status.
- * `top` marks the model's highest thinking level. Under `style: "blocks"` each segment sits on a block — tinted
- * from its token, the identity block on its fixed slate — and powerline separators join them; the first block's
- * padding is the column the rows below lead with (`Row.lead`). `ascii` icons and themes without the surface
- * colour render plain.
- */
-export function row1(
-	d: {
-		model: string;
-		thinking: ThinkingLevel | undefined;
-		top: boolean;
-		pct: number | null;
-		cwd: string;
-		home: string;
-		branch: string | null;
-		status?: GitStatus | null;
-	},
-	cfg: Config,
-	theme: Theme,
-): Row {
-	const icons = ICONS[cfg.icons];
-	const surface = cfg.style === "blocks" && cfg.icons !== "ascii" ? tokenColor(theme, "toolPendingBg") : undefined;
-	const lift = theme.appearance === "dark" ? 0.035 : -0.035;
-	const piece = (tint: ThemeColor, own?: Color): Piece => {
-		const fg = surface ? tokenColor(theme, tint) : undefined;
-		// A block's background: its own fixed colour when it has one, else a tint of the surface.
-		const bg = surface ? (own ?? (fg ? tonal(fg, surface, lift) : undefined)) : undefined;
-		const brush = bg ? blockBrush(theme, bg) : plainBrush(theme);
-		const pad = bg ? theme.style(" ", { bg }) : "";
-		const make = (text: string, pri: number, opts: Omit<Seg, "text" | "w" | "pri" | "tint" | "bg"> = {}): Seg =>
-			seg(`${pad}${text}${pad}`, pri, { tint, ...(bg ? { bg } : {}), ...opts });
-		return { brush, make };
-	};
-	const model = piece("text", MODEL_BG[theme.appearance]);
-	const level = d.thinking
-		? d.top
-			? model.brush.bold(rainbow(`(${d.thinking})`, theme, model.brush))
-			: model.brush.level(d.thinking, `(${d.thinking})`)
-		: "";
-	// Two cells between the identity icon and the name: bold text reads cramped against the glyph at one.
-	const modelIcon = icons.model ? model.brush.fg("muted", `${icons.model}  `) : "";
-	// Drawn in `text` on the fixed slate, so the identity block stays neutral and distinct from the context block's accent tint.
-	const segs = [
-		model.make(`${modelIcon}${model.brush.bold(model.brush.fg("text", d.model))}${level}`, PRI.model, {
-			sticky: true,
-		}),
-	];
-	segs.push(ctxSeg(d.pct, cfg, icons.ctx, piece));
-	const dir = piece("mdLink");
-	const name = d.cwd === d.home ? "~" : basename(d.cwd);
-	segs.push(
-		dir.make(
-			icons.dir
-				? `${dir.brush.fg("mdLink", `${icons.dir} `)}${dir.brush.fg("mdLink", name)}`
-				: dir.brush.fg("mdLink", name),
-			PRI.dir,
-		),
-	);
-	const git = d.branch === "detached" ? piece("warning") : d.branch ? piece("bashMode") : undefined;
-	if (git && d.branch) {
-		const name =
-			d.branch === "detached"
-				? git.brush.fg("warning", "⚠ detached")
-				: `${icons.git ? git.brush.fg("bashMode", `${icons.git} `) : ""}${git.brush.fg("bashMode", d.branch)}`;
-		const status = gitStatusText(d.status, git.brush);
-		// Under a narrow width the status goes first; the bare name survives one step longer, then the block.
-		segs.push(git.make(`${name}${status}`, PRI.branch, status ? { fallback: () => git.make(name, PRI.branch) } : {}));
-	}
-	if (!surface) return plain(segs, " ");
-	return {
-		segs,
-		sep: (l, r) => (l.bg && r.bg ? powerline(theme, l.bg, r.bg) : " "),
-		tail: (last) => (last.bg ? powerline(theme, last.bg) : ""),
-	};
-}
-
-/**
- * The working tree after a branch name: ` (+8 -8·?1)`, each count in a theme colour — additions `success`, deletions
- * `error`, untracked `warning` — with the punctuation dim. Zero and unknown counts are left out; a clean tree is "".
- */
-export function gitStatusText(s: GitStatus | null | undefined, brush: Brush): string {
-	if (!s) return "";
-	const dim = (t: string): string => brush.fg("dim", t);
-	const lines = [
-		s.added ? brush.fg("success", `+${s.added}`) : "",
-		s.deleted ? brush.fg("error", `-${s.deleted}`) : "",
-	]
-		.filter(Boolean)
-		.join(dim(" "));
-	const untracked = s.untracked ? brush.fg("warning", `?${s.untracked}`) : "";
-	if (!lines && !untracked) return "";
-	return `${dim(" (")}${lines}${lines && untracked ? dim("·") : ""}${untracked}${dim(")")}`;
 }
 
 /** Tools: a single segment that folds to `N tools` and then hides. */
