@@ -1,7 +1,7 @@
 import type { ExtensionAPI, Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
 import { foregroundAnsi, mixColors, parseColor, truncateToWidth, visibleWidth, type Color } from "@earendil-works/pi-tui";
 import { basename } from "node:path";
-import type { Focusable } from "@earendil-works/pi-tui";
+import type { Component, Focusable } from "@earendil-works/pi-tui";
 
 // pi-prism-status-bar — three-row status bar with a ten-tier tps meter for the pi coding agent.
 // Pure functions are exported for `node --test`; the default export wires them into pi.
@@ -671,7 +671,7 @@ export function row3(
 const TIER_SAMPLES = [20, 40, 70, 150, 200, 300, 500, 800, 1000, 2500] as const;
 
 /** Read-only info card shown through `ctx.ui.custom(…, { overlay: true })`; any key closes it. */
-export class PrismCard implements Focusable {
+export class PrismCard implements Component, Focusable {
 	readonly width = 46;
 	focused = false;
 
@@ -691,6 +691,9 @@ export class PrismCard implements Focusable {
 	handleInput(_data: string): void {
 		this.done();
 	}
+
+	/** Nothing is cached between renders; pi invalidates every open overlay on resize and theme change. */
+	invalidate(): void {}
 
 	render(_width: number): readonly string[] {
 		const th = this.theme;

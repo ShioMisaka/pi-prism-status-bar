@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
+import type { Component } from "@earendil-works/pi-tui";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import type { RunState, Seg, SessStats, TpsView } from "./index.ts";
 import { DEFAULTS, ICONS, TIERS, bar, fit, fmtDuration, fmtTps, fmtTokens, gauge, gradient, loadConfig, newRun, newToolState, paintTps, PrismCard, PRISM_VERSION, renderRows, row1, row2, row3, ROW_SEPS, safeFg, seg, sessionStats, sparkline, Tps, toolSeg, tokEst, tpsNum, tierAnsi, tierOf } from "./index.ts";
@@ -536,11 +537,16 @@ test("PrismCard: fixed-width framed card with config summary, ten tier rows, sta
 	const card = new PrismCard(DEFAULTS, T, "avg 96 · μ 94 · p95 115", () => {
 		closed = true;
 	});
+	// Compile-time contract: pi's `ctx.ui.custom` factory must return a `Component` (render + invalidate).
+	const asComponent: Component = card;
+	assert.equal(asComponent, card);
 	const lines = card.render(80);
 	assert.equal(lines.length, 23);
+	assert.equal(card.width, 46);
 	assert.ok(lines.every((l) => visibleWidth(l) === card.width));
 	const text = lines.map(plain);
 	assert.ok(text[1]!.includes("prism"));
+	assert.ok(lines[10]!.includes("\x1b[38;2;255;107;87m██\x1b[0m"), "tier swatch carries its real tier color");
 	assert.ok(text[3]!.includes("enabled on") && text[3]!.includes("icons nerd"));
 	assert.ok(text[4]!.includes("warn 50 · danger 80 · bar 10"));
 	assert.ok(text[7]!.includes("sparkline 12 · gauge 11"));
