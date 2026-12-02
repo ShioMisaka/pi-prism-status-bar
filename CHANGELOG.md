@@ -4,7 +4,7 @@
 
 ### Added
 
-- Row 1 as blocks tinted from the theme and joined by powerline separators (`piPrism.style: "blocks"`, the default). `"plain"` keeps text-only rows; `ascii` icons are always plain.
+- Row 1 as blocks joined by powerline separators (`piPrism.style: "blocks"`, the default), tinted from the theme except the model block, which sits on a fixed slate (`#283447`; `#d0d8e5` under light themes) and anchors the row. Rows 2 and 3 start one cell in, so every icon lines up with the model's. `"plain"` keeps text-only rows flush left; `ascii` icons are always plain.
 - The model's highest supported thinking level is drawn as a bold rainbow. `xhigh` and `max` count only when the model maps them, like pi's own level picker.
 - A git branch icon.
 - CI: type-check and tests on Node 22 and 24.

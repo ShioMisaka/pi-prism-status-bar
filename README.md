@@ -3,9 +3,9 @@
 A three-row status bar for the [pi](https://pi.dev) coding agent: identity, this run's tools, and runtime stats — with a self-measured **tokens-per-second meter colored across ten speed tiers**.
 
 ```
- GLM-5.4(max)  󰆼 █░░░░░░░░░ 13.8%  󰉋 .pi   main 
-󱁤  ✓ bash ×16 · ✓ web-search-prime_web_search_prime ×1 · ✗ bash ×1 · ◐ read 3.0s
-󰐰  ✓ 3m 24s · cache 98% · turns 13 · 󰥔 2h 32m · 󱁤 84 · 󰒠 3.9M ·  ▃█▂▃▄▄▆▁▁█▆▂ 96 tps · μ 94 · p95 115
+  GLM-5.4(max)  󰆼 █░░░░░░░░░ 13.8%  󰉋 .pi   main 
+ 󱁤  ✓ bash ×16 · ✓ web-search-prime_web_search_prime ×1 · ✗ bash ×1 · ◐ read 3.0s
+ 󰐰  ✓ 3m 24s · cache 98% · turns 13 · 󰥔 2h 32m · 󱁤 84 · 󰒠 3.9M ·  ▃█▂▃▄▄▆▁▁█▆▂ 96 tps · μ 94 · p95 115
 ```
 
 Colors, block backgrounds and most icons do not show here; the icon names are listed below. While a reply streams, the tps segment becomes a live gauge: `⠹ ▕███████▋···▏ 47 tps` (`⠹ ▕···········▏ -- tps` until the first token arrives).
@@ -26,7 +26,7 @@ Requires pi ≥ 1.7 (verified on 1.7.0) and a [Nerd Font](https://www.nerdfonts.
 | 2 Tools | this run's tool calls grouped by name and outcome (`✓` / `✗` / `◐` with elapsed); finished groups fold into `+N` beyond `maxGroups`, running tools are always listed; a tool cut short by Esc is not counted as a failure |
 | 3 Runtime | run status and elapsed, last-turn cache hit rate, LLM turns, session duration, session tool calls, session tokens, tps |
 
-Row 1 is drawn as blocks, each tinted with the color of what it shows and joined by powerline separators. The tints come from the theme, so they follow light and dark themes and change with the context threshold. Set `"style": "plain"` for text only.
+Row 1 is drawn as blocks joined by powerline separators. The context, directory and branch blocks are tinted with the color of what they show — the tints come from the theme, so they follow light and dark themes and change with the context threshold — while the model block sits on a fixed slate (`#283447`; `#d0d8e5` under light themes) so it anchors the row. Rows 2 and 3 start one cell in, so every row's icon lines up with the model's. Set `"style": "plain"` for text only, flush left.
 
 On narrow terminals each row drops its least important segments first; nothing ever wraps.
 
