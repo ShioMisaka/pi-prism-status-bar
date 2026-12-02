@@ -919,11 +919,10 @@ function cellsOf(line: string): Cell[] {
 	let bg: string | null = null;
 	const re = /\x1b\[([0-9;]*)m/g;
 	let last = 0;
-	let m: RegExpExecArray | null;
 	const flush = (text: string): void => {
 		for (const ch of text) out.push({ ch, fg, bg });
 	};
-	while ((m = re.exec(line))) {
+	for (let m = re.exec(line); m; m = re.exec(line)) {
 		flush(line.slice(last, m.index));
 		last = re.lastIndex;
 		const p = m[1] === "" ? [0] : m[1].split(";").map(Number);
