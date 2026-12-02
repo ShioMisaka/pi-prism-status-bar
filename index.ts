@@ -21,120 +21,13 @@ import {
 	truncateToWidth,
 	visibleWidth,
 } from "@earendil-works/pi-tui";
+import { type Config, DEFAULTS, loadConfig } from "./src/config.ts";
 
 // pi-prism-status-bar — three-row status bar with a ten-tier tps meter for the pi coding agent.
 // Pure functions are exported for `node --test`; the default export wires them into pi.
 
 /** Kept equal to `version` in package.json by a test. */
 export const PRISM_VERSION = "0.3.0";
-
-// ── Config ────────────────────────────────────────────────────────────────────
-
-export interface Config {
-	enabled: boolean;
-	icons: "nerd" | "ascii";
-	/** `blocks`: row 1 as tinted blocks joined by powerline separators. `plain`: text separated by spaces. */
-	style: "blocks" | "plain";
-	context: { warn: number; danger: number; barWidth: number };
-	cache: { good: number; ok: number };
-	tools: { maxGroups: number };
-	tps: { enabled: boolean; sparkline: number; gauge: number };
-}
-
-export const DEFAULTS: Config = {
-	enabled: true,
-	icons: "nerd",
-	style: "blocks",
-	context: { warn: 50, danger: 80, barWidth: 10 },
-	cache: { good: 80, ok: 50 },
-	tools: { maxGroups: 4 },
-	tps: { enabled: true, sparkline: 12, gauge: 11 },
-};
-
-const RANGES = {
-	"context.warn": [0, 100],
-	"context.danger": [0, 100],
-	"context.barWidth": [3, 20],
-	"cache.good": [0, 100],
-	"cache.ok": [0, 100],
-	"tools.maxGroups": [1, 10],
-	"tps.sparkline": [4, 24],
-	"tps.gauge": [5, 20],
-} satisfies Record<string, readonly [number, number]>;
-
-/** The eight numeric setting paths; a typo at a `num()` call site is a compile error. */
-type NumPath = keyof typeof RANGES;
-
-type Warnings = string[];
-
-/** `JSON.stringify` for warning messages, capped so a pathological value cannot flood the notify line. */
-function show(v: unknown): string {
-	const s = String(JSON.stringify(v));
-	return s.length > 40 ? `${s.slice(0, 39)}…` : s;
-}
-
-function obj(raw: unknown, path: string, warnings: Warnings): Record<string, unknown> {
-	if (raw === undefined) return {};
-	if (raw !== null && typeof raw === "object" && !Array.isArray(raw)) return raw as Record<string, unknown>;
-	warnings.push(`${path}: expected an object, got ${show(raw)}; ignored`);
-	return {};
-}
-
-function num(raw: unknown, path: NumPath, def: number, warnings: Warnings): number {
-	const [lo, hi] = RANGES[path];
-	if (typeof raw === "number" && Number.isInteger(raw) && raw >= lo && raw <= hi) return raw;
-	if (raw !== undefined)
-		warnings.push(`piPrism.${path}: expected an integer ${lo}–${hi}, got ${show(raw)}; using ${def}`);
-	return def;
-}
-
-function bool(raw: unknown, path: string, def: boolean, warnings: Warnings): boolean {
-	if (typeof raw === "boolean") return raw;
-	if (raw !== undefined) warnings.push(`${path}: expected a boolean, got ${show(raw)}; using ${def}`);
-	return def;
-}
-
-function oneOf<T extends string>(raw: unknown, path: string, allowed: readonly [T, ...T[]], warnings: Warnings): T {
-	if ((allowed as readonly unknown[]).includes(raw)) return raw as T;
-	if (raw !== undefined)
-		warnings.push(
-			`${path}: expected ${allowed.map((a) => `"${a}"`).join(" or ")}, got ${show(raw)}; using "${allowed[0]}"`,
-		);
-	return allowed[0];
-}
-
-/** Validates the `piPrism` settings namespace. Unknown keys are ignored; invalid values fall back to defaults with a warning. */
-export function loadConfig(raw: unknown): { cfg: Config; warnings: Warnings } {
-	const warnings: Warnings = [];
-	const r = obj(raw, "piPrism", warnings);
-	const context = obj(r.context, "piPrism.context", warnings);
-	const cache = obj(r.cache, "piPrism.cache", warnings);
-	const tools = obj(r.tools, "piPrism.tools", warnings);
-	const tps = obj(r.tps, "piPrism.tps", warnings);
-	return {
-		cfg: {
-			enabled: bool(r.enabled, "piPrism.enabled", DEFAULTS.enabled, warnings),
-			icons: oneOf(r.icons, "piPrism.icons", ["nerd", "ascii"], warnings),
-			style: oneOf(r.style, "piPrism.style", ["blocks", "plain"], warnings),
-			context: {
-				warn: num(context.warn, "context.warn", DEFAULTS.context.warn, warnings),
-				danger: num(context.danger, "context.danger", DEFAULTS.context.danger, warnings),
-				barWidth: num(context.barWidth, "context.barWidth", DEFAULTS.context.barWidth, warnings),
-			},
-			cache: {
-				good: num(cache.good, "cache.good", DEFAULTS.cache.good, warnings),
-				ok: num(cache.ok, "cache.ok", DEFAULTS.cache.ok, warnings),
-			},
-			tools: { maxGroups: num(tools.maxGroups, "tools.maxGroups", DEFAULTS.tools.maxGroups, warnings) },
-			tps: {
-				enabled: bool(tps.enabled, "piPrism.tps.enabled", DEFAULTS.tps.enabled, warnings),
-				sparkline: num(tps.sparkline, "tps.sparkline", DEFAULTS.tps.sparkline, warnings),
-				gauge: num(tps.gauge, "tps.gauge", DEFAULTS.tps.gauge, warnings),
-			},
-		},
-		warnings,
-	};
-}
 
 // ── Icons and formatters ─────────────────────────────────────────────────────
 
