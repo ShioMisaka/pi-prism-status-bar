@@ -4,7 +4,7 @@
 
 ```
  GLM-5.4(high) 󰆼 █░░░░░░░░░ 13.8% 󰉋 .pi  main
-󱁤  ✓ bash ×16 · ✓ web-search-prime_web_search_prime ×1 · ✗ bash ×1 · ◐ read 3s
+󱁤  ✓ bash ×16 · ✓ web-search-prime_web_search_prime ×1 · ✗ bash ×1 · ◐ read 3.0s
 󰐰  ✓ 3m 24s · cache 98% · turns 13 · 󰥔 2h 32m · 󱁤 84 · 󰊄 3.9M ·  ▃█▂▃▄▄▆▁▁█▆▂ 96 tps · μ 94 · p95 115
 ```
 
@@ -41,13 +41,13 @@ pi install npm:pi-prism-status-bar
 | 500–799 | 极速 Very fast | `#9b8cff` / `#6249c6` |
 | 800–999 | 超高速 Extreme | `#bb86fc` / `#8042bd` |
 | 1000–1999 | 极高速 Hyper | `#d88cff` / `#9638a8` |
-| ≥ 2000 | Ultra | 渐变 `#60a5fa → #a78bfa → #c084fc` 加 `✦`（仅 truecolor，否则纯色） |
+| ≥ 2000 | Ultra | 渐变 `#60a5fa → #a78bfa → #c084fc` / `#3156cb → #6746d2 → #9139bf`，加 `✦`（渐变仅 truecolor，否则为中间色的纯色） |
 
 配色随主题明暗自动切换变体。
 
 ## 配置
 
-配置写在 `~/.pi/agent/settings.json`（或项目级 `.pi/settings.json`）的 `piPrism` 下，所有键可选；非法值回退默认并提示一次。
+配置写在 `~/.pi/agent/settings.json`（或项目级 `.pi/settings.json`）的 `piPrism` 下，所有键可选；非法值回退默认，并合并为一条警告提示。
 
 ```json
 {

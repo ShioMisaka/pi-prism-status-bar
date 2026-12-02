@@ -4,7 +4,7 @@ A three-row status bar for the [pi](https://pi.dev) coding agent: identity, this
 
 ```
  GLM-5.4(high) 󰆼 █░░░░░░░░░ 13.8% 󰉋 .pi  main
-󱁤  ✓ bash ×16 · ✓ web-search-prime_web_search_prime ×1 · ✗ bash ×1 · ◐ read 3s
+󱁤  ✓ bash ×16 · ✓ web-search-prime_web_search_prime ×1 · ✗ bash ×1 · ◐ read 3.0s
 󰐰  ✓ 3m 24s · cache 98% · turns 13 · 󰥔 2h 32m · 󱁤 84 · 󰊄 3.9M ·  ▃█▂▃▄▄▆▁▁█▆▂ 96 tps · μ 94 · p95 115
 ```
 
@@ -41,13 +41,13 @@ On narrow terminals each row drops its least important segments first; nothing e
 | 500–799 | Very fast | `#9b8cff` / `#6249c6` |
 | 800–999 | Extreme | `#bb86fc` / `#8042bd` |
 | 1000–1999 | Hyper | `#d88cff` / `#9638a8` |
-| ≥ 2000 | Ultra | gradient `#60a5fa → #a78bfa → #c084fc` with `✦` (truecolor only; solid fallback otherwise) |
+| ≥ 2000 | Ultra | gradient `#60a5fa → #a78bfa → #c084fc` / `#3156cb → #6746d2 → #9139bf`, with `✦` (gradient in truecolor only; the middle stop as a solid color otherwise) |
 
 The variant follows the theme's appearance, so colors stay readable on light backgrounds.
 
 ## Configure
 
-Settings live under `piPrism` in `~/.pi/agent/settings.json` (or a project `.pi/settings.json`). Every key is optional; invalid values fall back to the default and are reported once.
+Settings live under `piPrism` in `~/.pi/agent/settings.json` (or a project `.pi/settings.json`). Every key is optional; invalid values fall back to the default and are merged into a single warning notification.
 
 ```json
 {
