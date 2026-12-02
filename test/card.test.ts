@@ -1,0 +1,46 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { type Component, visibleWidth } from "@earendil-works/pi-tui";
+import { PrismCard } from "../src/card.ts";
+import { DEFAULTS } from "../src/config.ts";
+import { plain, T } from "./support/theme.ts";
+
+test("PrismCard: fixed-width framed card with config summary, ten tier rows, stats line; any key closes", () => {
+	let closed = false;
+	const card = new PrismCard(DEFAULTS, T, "avg 96 · μ 94 · p95 115", () => {
+		closed = true;
+	});
+	// Compile-time contract: pi's `ctx.ui.custom` factory must return a `Component` (render + invalidate).
+	const asComponent: Component = card;
+	assert.equal(asComponent, card);
+	const lines = card.render(80);
+	assert.equal(lines.length, 23);
+	assert.equal(card.width, 46);
+	assert.ok(lines.every((l) => visibleWidth(l) === card.width));
+	const text = lines.map(plain);
+	assert.ok(text[1]!.includes("prism"));
+	assert.ok(lines[10]!.includes("\x1b[38;2;255;107;87m██\x1b[39m"), "tier swatch carries its real tier color");
+	assert.ok(text[3]!.includes("enabled on") && text[3]!.includes("icons nerd · blocks"));
+	assert.ok(text[4]!.includes("warn 50 · danger 80 · bar 10"));
+	assert.ok(text[7]!.includes("sparkline 12 · gauge 11"));
+	assert.ok(text[9]!.includes("Speed tiers"));
+	assert.ok(text[10]!.includes("Slow") && text[10]!.includes("0–39"));
+	assert.ok(text[19]!.includes("Ultra") && text[19]!.includes("≥ 2000") && text[19]!.includes("✦"));
+	assert.ok(text[20]!.includes("avg 96 · μ 94 · p95 115"));
+	assert.ok(text[21]!.includes("any key"));
+	card.handleInput("x");
+	assert.ok(closed);
+	assert.equal(card.focused, false);
+});
+
+test("PrismCard: a value longer than the frame is truncated with an ellipsis instead of breaking the border", () => {
+	const card = new PrismCard(
+		{ ...DEFAULTS, context: { ...DEFAULTS.context, barWidth: 20 } },
+		T,
+		"x".repeat(80),
+		() => {},
+	);
+	const lines = card.render(80);
+	assert.ok(lines.every((l) => visibleWidth(l) === card.width));
+	assert.ok(plain(lines[20]!).includes("…"));
+});

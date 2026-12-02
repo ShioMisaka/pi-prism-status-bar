@@ -4,204 +4,29 @@ import type {
 	ExtensionContext,
 	ReadonlyFooterDataProvider,
 	Theme,
-	ThemeColor,
 } from "@earendil-works/pi-coding-agent";
-import type { Component, Focusable, TUI } from "@earendil-works/pi-tui";
-import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import type { TUI } from "@earendil-works/pi-tui";
+import { truncateToWidth } from "@earendil-works/pi-tui";
+import { PrismCard } from "./src/card.ts";
 import { type Config, DEFAULTS, loadConfig } from "./src/config.ts";
 import { GIT_POLL_MS, type GitRunner, gitReader, SYSTEM_GIT } from "./src/git.ts";
 import { row1 } from "./src/rows/row1.ts";
+import { row2 } from "./src/rows/row2.ts";
+import { row3 } from "./src/rows/row3.ts";
+import { newRun, type TpsView } from "./src/rows/state.ts";
 import { Tps } from "./src/sampler.ts";
-import { closed, PRI, type Row, renderRows, type Seg, seg } from "./src/segments.ts";
+import { closed, type Row, renderRows, type Seg } from "./src/segments.ts";
 import { type SessStats, sessionStats } from "./src/session.ts";
-import { fmtTps, gauge, paintTps, sparkline, TIERS, tpsNum } from "./src/speed.ts";
-import { cleanName, fmtDuration, fmtTokens, ICONS } from "./src/text.ts";
-import { safeFg } from "./src/theme.ts";
+import { fmtTps } from "./src/speed.ts";
+import { cleanName } from "./src/text.ts";
 import { topThinkingLevel } from "./src/thinking.ts";
-import { newToolState, type ToolState, toolSeg } from "./src/tools.ts";
+import { newToolState } from "./src/tools.ts";
 
 // pi-prism-status-bar — three-row status bar with a ten-tier tps meter for the pi coding agent.
 // Pure functions are exported for `node --test`; the default export wires them into pi.
 
 /** Kept equal to `version` in package.json by a test. */
 export const PRISM_VERSION = "0.3.0";
-
-// ── Rows 1 and 3 ─────────────────────────────────────────────────────────────
-
-const SPIN = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const;
-
-export interface RunState {
-	status: "idle" | "running" | "done" | "cancelled" | "failed";
-	startMs: number;
-	endMs: number;
-	turns: number;
-}
-
-export function newRun(): RunState {
-	return { status: "idle", startMs: 0, endMs: 0, turns: 0 };
-}
-
-/** Everything row 3 needs from the sampler for one render. */
-export interface TpsView {
-	/** A message is streaming (spinner shown; `--` until the first delta arrives). */
-	streaming: boolean;
-	live: number | null;
-	spark: readonly number[];
-	avg: number;
-	mu: number;
-	p95: number;
-	peak: number;
-}
-
-/** Tools: a single segment that folds to `N tools` and then hides. */
-export function row2(t: ToolState, cfg: Config, theme: Theme, now: number): Seg[] {
-	const s = toolSeg(t, cfg.tools.maxGroups, ICONS[cfg.icons], theme, now);
-	return s ? [s] : [];
-}
-
-/** TPS segment: live `⠹ ▕███···▏ 47 tps` (`-- tps` before the first token), or sparkline + avg · μ · p95 with the spec's drop chain. */
-export function tpsSeg(v: TpsView | null, cfg: Config, theme: Theme, spin: number): Seg | undefined {
-	if (!v) return undefined;
-	const unit = theme.fg("dim", "tps");
-	if (v.streaming) {
-		const s = theme.fg("accent", SPIN[spin % SPIN.length]!);
-		// Before the first delta there is no rate yet: show `--` over an empty gauge instead of a red `0 tps`.
-		const num = `${v.live === null ? theme.fg("dim", "--") : tpsNum(v.live, theme)} ${unit}`;
-		return seg(`${s} ${gauge(v.live ?? 0, cfg.tps.gauge, v.peak, theme)} ${num}`, PRI.tps, {
-			fallback: () => seg(`${s} ${num}`, PRI.tpsStats),
-		});
-	}
-	if (v.avg <= 0 && v.mu <= 0) return undefined;
-	const sep = theme.fg("dim", " · ");
-	const stats = `${theme.fg("dim", "μ ")}${tpsNum(v.mu, theme)}${sep}${theme.fg("dim", "p95 ")}${tpsNum(v.p95, theme)}`;
-	const spark = sparkline(v.spark, cfg.tps.sparkline, theme);
-	// Once the 60 s window has drained there is no current speed worth quoting: sparkline + all-time stats only.
-	if (v.avg <= 0) return seg(`${spark} ${stats}`, PRI.tps, { fallback: () => seg(stats, PRI.tpsStats) });
-	const plainTps = `${tpsNum(v.avg, theme)} ${unit}`;
-	const mid = `${plainTps}${sep}${stats}`;
-	return seg(`${spark} ${mid}`, PRI.tps, {
-		fallback: () => seg(mid, PRI.tpsStats, { fallback: () => seg(plainTps, PRI.tpsAvg) }),
-	});
-}
-
-/** Runtime: status + elapsed, cache hit, turns, session duration, session tools, session tokens, tps. */
-export function row3(
-	d: { run: RunState; cacheHit: number | null; sess: SessStats | null; tps: TpsView | null },
-	cfg: Config,
-	theme: Theme,
-	now: number,
-	spin: number,
-): Seg[] {
-	const icons = ICONS[cfg.icons];
-	const out: Seg[] = [];
-	let head = icons.run ? theme.fg("accent", icons.run) : "";
-	const r = d.run;
-	if (r.status !== "idle") {
-		const mark =
-			r.status === "running"
-				? theme.fg("warning", "◐")
-				: r.status === "done"
-					? theme.fg("success", "✓")
-					: theme.fg("error", "✗");
-		head += `${head ? "  " : ""}${mark} ${theme.fg("text", fmtDuration((r.status === "running" ? now : r.endMs) - r.startMs))}`;
-	}
-	if (head) out.push(seg(head, PRI.head, { sticky: true }));
-	if (d.cacheHit !== null) {
-		const pct = Math.round(d.cacheHit);
-		const token: ThemeColor = pct >= cfg.cache.good ? "success" : pct >= cfg.cache.ok ? "warning" : "error";
-		out.push(seg(`${theme.fg("muted", "cache ")}${safeFg(theme, token, `${pct}%`)}`, PRI.cache));
-	}
-	if (r.turns > 0) out.push(seg(`${theme.fg("muted", "turns ")}${theme.fg("text", String(r.turns))}`, PRI.turns));
-	const s = d.sess;
-	if (s?.startMs != null)
-		out.push(seg(theme.fg("dim", `${icons.up ? `${icons.up} ` : ""}${fmtDuration(now - s.startMs)}`), PRI.sessAge));
-	if (s && s.toolCalls > 0)
-		out.push(seg(`${theme.fg("accent", icons.toolCount)} ${theme.fg("text", String(s.toolCalls))}`, PRI.sessTools));
-	if (s && s.tokens > 0)
-		out.push(seg(theme.fg("success", `${icons.tok ? `${icons.tok} ` : ""}${fmtTokens(s.tokens)}`), PRI.sessTokens));
-	const t = tpsSeg(d.tps, cfg, theme, spin);
-	if (t) out.push(t);
-	return out;
-}
-
-// ── /prism overlay ───────────────────────────────────────────────────────
-
-/** Sample speed shown per tier in the `/prism` card: the tier's lower bound (Slow uses 20 because `fmtTps(0)` would read `0.0`). */
-const TIER_SAMPLES = [20, 40, 70, 150, 200, 300, 500, 800, 1000, 2000] as const;
-
-/** Read-only info card shown through `ctx.ui.custom(…, { overlay: true })`; any key closes it. */
-export class PrismCard implements Component, Focusable {
-	readonly width = 46;
-	focused = false;
-
-	// Explicit fields, not parameter properties: `erasableSyntaxOnly` (and Node's type stripping) reject them.
-	private readonly cfg: Config;
-	private readonly theme: Theme;
-	private readonly nowLine: string;
-	private readonly done: () => void;
-
-	constructor(cfg: Config, theme: Theme, nowLine: string, done: () => void) {
-		this.cfg = cfg;
-		this.theme = theme;
-		this.nowLine = nowLine;
-		this.done = done;
-	}
-
-	handleInput(_data: string): void {
-		this.done();
-	}
-
-	/** Nothing is cached between renders; pi invalidates every open overlay on resize and theme change. */
-	invalidate(): void {}
-
-	render(_width: number): readonly string[] {
-		const th = this.theme;
-		const inner = this.width - 2;
-		// Pads to the frame, or truncates with an ellipsis when a value outgrows it.
-		const frame = (s: string): string => {
-			const room = inner - visibleWidth(s);
-			const body = room >= 0 ? s + " ".repeat(room) : truncateToWidth(s, inner, "…");
-			return `${th.fg("borderMuted", "│")}${body}${th.fg("borderMuted", "│")}`;
-		};
-		const label = (name: string, rest: string) => frame(` ${th.fg("muted", name.padEnd(8))}${rest}`);
-		const onOff = (b: boolean) => th.fg(b ? "success" : "error", b ? "on" : "off");
-		const lines = [
-			th.fg("borderMuted", `╭${"─".repeat(inner)}╮`),
-			frame(` ${th.fg("accent", th.bold("prism"))}`),
-			frame(""),
-			label(
-				"enabled",
-				`${onOff(this.cfg.enabled)}      ${th.fg("muted", "icons")} ${this.cfg.icons} · ${this.cfg.style}`,
-			),
-			label(
-				"context",
-				`warn ${this.cfg.context.warn} · danger ${this.cfg.context.danger} · bar ${this.cfg.context.barWidth}`,
-			),
-			label("cache", `good ${this.cfg.cache.good} · ok ${this.cfg.cache.ok}`),
-			label("tools", `maxGroups ${this.cfg.tools.maxGroups}`),
-			label(
-				"tps",
-				`${onOff(this.cfg.tps.enabled)} · sparkline ${this.cfg.tps.sparkline} · gauge ${this.cfg.tps.gauge}`,
-			),
-			frame(""),
-			frame(` ${th.fg("muted", "Speed tiers")}`),
-		];
-		for (const [i, t] of TIERS.entries()) {
-			const next = TIERS[i + 1];
-			const range = next ? `${t.from}–${next.from - 1}` : `≥ ${t.from}`;
-			const v = TIER_SAMPLES[i]!;
-			lines.push(
-				frame(
-					` ${paintTps("██", v, th)} ${th.fg("text", t.label.padEnd(10))}${th.fg("muted", range.padEnd(10))}${tpsNum(v, th)}`,
-				),
-			);
-		}
-		lines.push(frame(` ${th.fg("muted", "now")}     ${this.nowLine}`));
-		lines.push(frame(` ${th.fg("dim", "any key to close")}`));
-		lines.push(th.fg("borderMuted", `╰${"─".repeat(inner)}╯`));
-		return lines;
-	}
-}
 
 // ── Extension entry ──────────────────────────────────────────────────────────
 
