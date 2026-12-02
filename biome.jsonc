@@ -1,0 +1,28 @@
+{
+	"$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
+	"vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+	"linter": {
+		"enabled": true,
+		"rules": {
+			"recommended": true,
+			"style": {
+				// arr[i]! is used throughout, as in pi itself
+				"noNonNullAssertion": "off",
+				// matches pi's own config
+				"useConst": "error"
+			},
+			"suspicious": {
+				// tests count SGR spans with /\x1b…/ regexes
+				"noControlCharactersInRegex": "off"
+			}
+		}
+	},
+	"formatter": {
+		"enabled": true,
+		"formatWithErrors": false,
+		"indentStyle": "tab",
+		"indentWidth": 3,
+		"lineWidth": 120
+	},
+	"files": { "includes": ["index.ts", "index.test.ts", "src/**/*.ts", "test/**/*.ts", "!node_modules"] }
+}

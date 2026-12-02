@@ -9,13 +9,16 @@
   "files": ["index.ts", "README.md", "README_zh.md", "CHANGELOG.md", "LICENSE"],
   "scripts": {
     "check": "tsc -p tsconfig.json --noEmit",
-    "test": "node --experimental-strip-types --test index.test.ts"
+    "test": "node --experimental-strip-types --test index.test.ts",
+    "lint": "biome ci .",
+    "format": "biome check --write ."
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",
     "@earendil-works/pi-tui": "*"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.9",
     "@earendil-works/pi-ai": "^1.7.0",
     "@earendil-works/pi-coding-agent": "^1.7.0",
     "@earendil-works/pi-tui": "^1.7.0",
