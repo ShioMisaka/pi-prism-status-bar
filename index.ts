@@ -12,7 +12,9 @@ import type {
 import type { Component, Focusable, TUI } from "@earendil-works/pi-tui";
 import { type Color, parseColor, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { type Config, DEFAULTS, loadConfig } from "./src/config.ts";
+import { Tps } from "./src/sampler.ts";
 import { closed, PRI, plain, type Row, renderRows, type Seg, seg } from "./src/segments.ts";
+import { type SessStats, sessionStats } from "./src/session.ts";
 import { fmtTps, gauge, paintTps, sparkline, TIERS, tpsNum } from "./src/speed.ts";
 import { bar, cleanName, fmtDuration, fmtTokens, ICONS, type Icons } from "./src/text.ts";
 import { type Brush, blockBrush, type Piece, plainBrush, powerline, safeFg, tokenColor, tonal } from "./src/theme.ts";
@@ -23,123 +25,6 @@ import { rainbow, type ThinkingLevel, topThinkingLevel } from "./src/thinking.ts
 
 /** Kept equal to `version` in package.json by a test. */
 export const PRISM_VERSION = "0.3.0";
-
-// ── TPS sampler ──────────────────────────────────────────────────────────────
-
-export function tokEst(chars: number): number {
-	return Math.ceil(chars / 4);
-}
-
-export interface TpsStats {
-	avg: number;
-	mu: number;
-	p95: number;
-}
-
-/**
- * Measures generation speed per assistant message, from the first delta (TTFT excluded).
- * `win` feeds the 60s rolling average, `all` the session mean and p95, `spark` the sparkline.
- */
-export class Tps {
-	readonly win: { v: number; t: number }[] = [];
-	readonly all: number[] = [];
-	readonly spark: number[] = [];
-	peak = 0;
-	streaming = false;
-	private firstMs = 0;
-	private chars = 0;
-	/** Samples ever recorded. `all` stops growing at `allLen`, so its length cannot date the p95 cache. */
-	private recorded = 0;
-	private sorted: number[] = [];
-	private sortedAt = -1;
-
-	// Explicit fields, not parameter properties: `erasableSyntaxOnly` (and Node's type stripping) reject them.
-	readonly sparkLen: number;
-	readonly winLen: number;
-	readonly allLen: number;
-
-	constructor(sparkLen: number, winLen = 60, allLen = 500) {
-		this.sparkLen = sparkLen;
-		this.winLen = winLen;
-		this.allLen = allLen;
-	}
-
-	reset(): void {
-		this.win.length = 0;
-		this.all.length = 0;
-		this.spark.length = 0;
-		this.peak = 0;
-		this.streaming = false;
-		this.firstMs = 0;
-		this.chars = 0;
-		this.recorded = 0;
-		this.sorted = [];
-		this.sortedAt = -1;
-	}
-
-	start(): void {
-		this.streaming = true;
-		this.firstMs = 0;
-		this.chars = 0;
-	}
-
-	/** Streaming stopped without a `message_end` (Esc / error). */
-	abort(): void {
-		this.streaming = false;
-	}
-
-	delta(chars: number, now: number): void {
-		if (!this.streaming) return;
-		if (this.firstMs === 0) this.firstMs = now;
-		this.chars += chars;
-	}
-
-	/** Current speed while streaming; `null` until the first delta plus 300ms, or when not streaming. */
-	live(now: number): number | null {
-		if (!this.streaming || this.firstMs === 0 || now - this.firstMs < 300) return null;
-		return tokEst(this.chars) / ((now - this.firstMs) / 1000);
-	}
-
-	/** Records one sample and returns it; `undefined` when nothing is streaming (so a repeated or post-abort `end()` never double-records) or the message is not measurable. */
-	end(output: number | undefined, now: number): number | undefined {
-		if (!this.streaming) return undefined;
-		this.streaming = false;
-		if (this.firstMs === 0) return undefined;
-		const tokens = output !== undefined && output > 0 ? output : tokEst(this.chars);
-		const elapsed = (now - this.firstMs) / 1000;
-		if (elapsed < 0.1 || tokens === 0) return undefined;
-		const v = tokens / elapsed;
-		this.win.push({ v, t: now });
-		if (this.win.length > this.winLen) this.win.shift();
-		this.all.push(v);
-		if (this.all.length > this.allLen) this.all.shift();
-		this.spark.push(v);
-		if (this.spark.length > this.sparkLen) this.spark.shift();
-		if (v > this.peak) this.peak = v;
-		this.recorded++;
-		return v;
-	}
-
-	/** `avg` over the 60 s window, `mu` and `p95` (nearest-rank) over all samples; zeros when empty. */
-	stats(now: number): TpsStats {
-		let sum = 0;
-		let n = 0;
-		for (const s of this.win) {
-			if (s.t >= now - 60_000) {
-				sum += s.v;
-				n++;
-			}
-		}
-		// The footer renders every frame; the order statistics only change when a sample is recorded.
-		if (this.sortedAt !== this.recorded) {
-			this.sorted = [...this.all].sort((a, b) => a - b);
-			this.sortedAt = this.recorded;
-		}
-		const mu = this.sorted.length === 0 ? 0 : this.sorted.reduce((a, b) => a + b, 0) / this.sorted.length;
-		const p95 = this.sorted.length === 0 ? 0 : this.sorted[Math.ceil(this.sorted.length * 0.95) - 1]!;
-		return { avg: n === 0 ? 0 : sum / n, mu, p95 };
-	}
-}
 
 // ── Row 2: this run's tools ──────────────────────────────────────────────────
 
@@ -188,58 +73,6 @@ export function toolSeg(t: ToolState, maxGroups: number, icons: Icons, theme: Th
 function plainCount(icon: string, total: number, theme: Theme): string {
 	const count = theme.fg("text", String(total));
 	return icon ? `${theme.fg("muted", icon)} ${count}` : count;
-}
-
-// ── Session statistics ───────────────────────────────────────────────────────
-
-interface UsageLike {
-	input?: unknown;
-	output?: unknown;
-	cacheRead?: unknown;
-	cacheWrite?: unknown;
-}
-
-/** Structural subset of pi's `SessionEntry`, so tests can pass plain objects. */
-export interface EntryLike {
-	type: string;
-	usage?: UsageLike;
-	message?: { role?: string; usage?: UsageLike };
-}
-
-export interface SessStats {
-	startMs: number | null;
-	toolCalls: number;
-	tokens: number;
-	/** Last assistant message's `cacheRead / (input + cacheRead + cacheWrite)` in percent. */
-	cacheHit: number | null;
-}
-
-const finite = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
-const usageTotal = (u: UsageLike | undefined): number =>
-	u ? finite(u.input) + finite(u.output) + finite(u.cacheRead) + finite(u.cacheWrite) : 0;
-
-/** Same accounting as pi's built-in footer: every entry kind that carries `usage` contributes. */
-export function sessionStats(entries: readonly EntryLike[], timestamp: string | undefined, now: number): SessStats {
-	let toolCalls = 0;
-	let tokens = 0;
-	let cacheHit: number | null = null;
-	for (const e of entries) {
-		if (e.type === "usage" || e.type === "compaction" || e.type === "branch_summary") {
-			tokens += usageTotal(e.usage);
-		} else if (e.type === "message" && e.message) {
-			const u = e.message.usage;
-			if (e.message.role === "assistant") {
-				tokens += usageTotal(u);
-				const prompt = finite(u?.input) + finite(u?.cacheRead) + finite(u?.cacheWrite);
-				cacheHit = prompt > 0 ? (finite(u?.cacheRead) / prompt) * 100 : null;
-			} else if (e.message.role === "toolResult") {
-				toolCalls++;
-				tokens += usageTotal(u);
-			}
-		}
-	}
-	const ms = timestamp ? Date.parse(timestamp) : Number.NaN;
-	return { startMs: Number.isFinite(ms) && ms <= now + 60_000 ? ms : null, toolCalls, tokens, cacheHit };
 }
 
 // ── Thinking level ───────────────────────────────────────────────────────────
