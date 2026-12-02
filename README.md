@@ -3,7 +3,7 @@
 A three-row status bar for the [pi](https://pi.dev) coding agent: identity, this run's tools, and runtime stats — with a self-measured **tokens-per-second meter colored across ten speed tiers**.
 
 ```
-  GLM-5.4(max)  󰆼 █░░░░░░░░░ 13.8%  󰉋 .pi   main 
+   GLM-5.4(max)  󰆼 █░░░░░░░░░ 13.8%  󰉋 .pi   main 
  󱁤  ✓ bash ×16 · ✓ web-search-prime_web_search_prime ×1 · ✗ bash ×1 · ◐ read 3.0s
  󰐰  ✓ 3m 24s · cache 98% · turns 13 · 󰥔 2h 32m · 󱁤 84 · 󰒠 3.9M ·  ▃█▂▃▄▄▆▁▁█▆▂ 96 tps · μ 94 · p95 115
 ```
@@ -22,13 +22,15 @@ Requires pi ≥ 1.7 (verified on 1.7.0) and a [Nerd Font](https://www.nerdfonts.
 
 | Row | Contents |
 |---|---|
-| 1 Identity | model, thinking level (a bold rainbow on the model's highest level, otherwise the theme color; hidden on models without reasoning), context bar + % (accent → warning → error at `warn` / `danger`), working directory, git branch |
+| 1 Identity | model, thinking level (a bold rainbow on the model's highest level, otherwise the theme color; hidden on models without reasoning), context bar + % (accent → warning → error at `warn` / `danger`), working directory, git branch and — while the tree is dirty — its status `(+8 -8·?1)`: lines added in green and lines deleted in red against HEAD (staged and unstaged together), untracked entries in yellow; zero and unknown counts are left out |
 | 2 Tools | this run's tool calls grouped by name and outcome (`✓` / `✗` / `◐` with elapsed); finished groups fold into `+N` beyond `maxGroups`, running tools are always listed; a tool cut short by Esc is not counted as a failure |
 | 3 Runtime | run status and elapsed, last-turn cache hit rate, LLM turns, session duration, session tool calls, session tokens, tps |
 
 Row 1 is drawn as blocks joined by powerline separators. The context, directory and branch blocks are tinted with the color of what they show — the tints come from the theme, so they follow light and dark themes and change with the context threshold — while the model block sits on a fixed slate (`#283447`; `#d0d8e5` under light themes) so it anchors the row. Rows 2 and 3 start one cell in, so every row's icon lines up with the model's. Set `"style": "plain"` for text only, flush left.
 
-On narrow terminals each row drops its least important segments first; nothing ever wraps.
+The working-tree status is read in the background — `git diff --numstat HEAD` and `git ls-files --others`, never on the render path — when the footer installs, after every tool call and run, on a branch switch, and every 5 s while idle, so edits made outside pi show up too. An untracked directory counts as one entry, like `git status`; a repository without commits shows untracked entries only.
+
+On narrow terminals each row drops its least important segments first — the status goes before the branch name does — and nothing ever wraps.
 
 ## Icons
 

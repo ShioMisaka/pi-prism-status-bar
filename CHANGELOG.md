@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.3.0] - 2026-12-02
+
+### Added
+
+- The git branch shows its working-tree status while the tree is dirty: `main (+8 -8·?1)` — lines added in `success` green and lines deleted in `error` red against HEAD (staged and unstaged together), untracked entries in `warning` yellow, punctuation dim. Zero and unknown counts are left out, so a clean tree shows the bare branch and a repository without commits shows untracked entries only.
+- The status is read in the background (`git diff --numstat HEAD`, falling back to the empty tree on an unborn HEAD; `git ls-files --others --exclude-standard --directory -- :/`, so a `cwd` inside the repository still covers the whole tree) and refreshed when the footer installs, after every tool call and run, on a branch switch, and every 5 s while idle. Under a narrow width the status goes before the branch name does.
+
+### Changed
+
+- Two cells between the model icon and the model name; the other icons keep one.
+
+### Internal
+
+- The working-tree read is a small state machine of its own (`gitReader`): one read in flight, requests during a read coalesced into one follow-up, a read that lands after the footer is disposed dropped by generation.
+- The event-wiring harness scripts git (`GitRunner` is injectable) and pi's branch watcher; the status parser and reader are unit-tested against `git`'s real output shapes.
+
 ## [0.2.0] - 2026-12-02
 
 ### Added
