@@ -3,12 +3,12 @@
 为 [pi](https://pi.dev) 编码代理打造的三行状态栏：身份、本轮工具、运行时——自带**十档速度配色的 tokens/s 仪表**。
 
 ```
- GLM-5.4(high) 󰆼 █░░░░░░░░░ 13.8% 󰉋 .pi  main
+ GLM-5.4(max)  󰆼 █░░░░░░░░░ 13.8%  󰉋 .pi   main 
 󱁤  ✓ bash ×16 · ✓ web-search-prime_web_search_prime ×1 · ✗ bash ×1 · ◐ read 3.0s
-󰐰  ✓ 3m 24s · cache 98% · turns 13 · 󰥔 2h 32m · 󱁤 84 · 󰊄 3.9M ·  ▃█▂▃▄▄▆▁▁█▆▂ 96 tps · μ 94 · p95 115
+󰐰  ✓ 3m 24s · cache 98% · turns 13 · 󰥔 2h 32m · 󱁤 84 · 󰒠 3.9M ·  ▃█▂▃▄▄▆▁▁█▆▂ 96 tps · μ 94 · p95 115
 ```
 
-流式生成期间 tps 段切换为实时仪表：`⠹ ▕███████▋···▏ 47 tps`（首个 token 到达前显示 `⠹ ▕···········▏ -- tps`）。
+颜色、色块背景和大部分图标在这里显示不出来，图标名称见下表。流式生成期间 tps 段切换为实时仪表：`⠹ ▕███████▋···▏ 47 tps`（首个 token 到达前显示 `⠹ ▕···········▏ -- tps`）。
 
 ## 安装
 
@@ -16,17 +16,33 @@
 pi install npm:pi-prism-status-bar
 ```
 
-需要 pi ≥ 1.7（已在 1.7.0 验证）；默认图标需要 [Nerd Font](https://www.nerdfonts.com/)（或设置 `"icons": "ascii"`）。不要与其他 footer 扩展（pi-statusline、pi-footer 等）同时启用——后调用 `setFooter` 的生效。
+需要 pi ≥ 1.7（已在 1.7.0 验证）；默认图标需要 [Nerd Font](https://www.nerdfonts.com/) **v3**（或设置 `"icons": "ascii"`）。不要与其他 footer 扩展（pi-statusline、pi-footer 等）同时启用——后调用 `setFooter` 的生效。
 
 ## 显示内容
 
 | 行 | 内容 |
 |---|---|
-| 1 身份 | 模型、thinking 等级（主题渐变色）、context 进度条 + 百分比（`warn` / `danger` 阈值变色）、目录、git 分支 |
-| 2 工具 | 本轮工具调用按 (名称, 成败) 分组（`✓` / `✗` / `◐` 带耗时），超过 `maxGroups` 折叠为 `+N`；被 Esc 中断的工具不计为失败 |
+| 1 身份 | 模型、thinking 等级（处于当前模型支持的最高档时为粗体彩虹，否则用主题色；不支持推理的模型不显示）、context 进度条 + 百分比（`warn` / `danger` 阈值变色）、目录、git 分支 |
+| 2 工具 | 本轮工具调用按 (名称, 成败) 分组（`✓` / `✗` / `◐` 带耗时）；已完成的分组超过 `maxGroups` 折叠为 `+N`，运行中的工具始终显示；被 Esc 中断的工具不计为失败 |
 | 3 运行时 | 运行状态与耗时、上轮 cache 命中率、LLM 回合数、会话时长、会话工具数、会话 tokens、tps |
 
+第 1 行以色块绘制：每块按其内容的颜色着色，块之间用 powerline 分隔符连接。色块的色调取自主题，因此自动跟随明暗主题，并随 context 阈值变色。设置 `"style": "plain"` 可回到纯文本。
+
 窄终端下每行按重要度依次丢弃，永不折行。
+
+## 图标
+
+| 元素 | Nerd Font | ASCII |
+|---|---|---|
+| 模型 | `nf-oct-cpu` | — |
+| Context | `nf-md-database` | `ctx` |
+| 目录 | `nf-md-folder` | — |
+| Git 分支 | `nf-dev-git_branch` | `git:` |
+| 运行状态 | `nf-md-pulse` | — |
+| 会话时长 | `nf-md-clock` | `up` |
+| 工具（本轮 / 会话） | `nf-md-tools` | `tools` |
+| 会话 tokens | `nf-md-sigma` | `tok` |
+| 色块分隔符 | `nf-pl-left_hard_divider` | 色块关闭 |
 
 ## 速度分级
 
@@ -54,6 +70,7 @@ pi install npm:pi-prism-status-bar
   "piPrism": {
     "enabled": true,
     "icons": "nerd",
+    "style": "blocks",
     "context": { "warn": 50, "danger": 80, "barWidth": 10 },
     "cache": { "good": 80, "ok": 50 },
     "tools": { "maxGroups": 4 },
@@ -66,6 +83,7 @@ pi install npm:pi-prism-status-bar
 |---|---|---|---|
 | `enabled` | `true` | boolean | `false` 恢复 pi 原生 footer |
 | `icons` | `"nerd"` | `"nerd"` \| `"ascii"` | `ascii` 无需 Nerd Font |
+| `style` | `"blocks"` | `"blocks"` \| `"plain"` | 第 1 行为带 powerline 分隔的色块，或纯文本（`ascii` 图标下始终纯文本） |
 | `context.warn` / `context.danger` | 50 / 80 | 0–100 | 进度条变色阈值（%） |
 | `context.barWidth` | 10 | 3–20 | 进度条格数 |
 | `cache.good` / `cache.ok` | 80 / 50 | 0–100 | 命中率变色阈值（%） |
@@ -83,6 +101,13 @@ pi install npm:pi-prism-status-bar
 ## tps 测量方式
 
 按每条 assistant 消息、从**首个 delta 到达**起算（排除首 token 延迟），流式期间 text / thinking / tool-call 增量按 `chars / 4` 估算，消息结束时用 provider 的 `usage.output` 校正；短于 0.1 秒的消息不采样。`avg` 为 60 秒滚动窗口，`μ` 与 `p95` 为全会话。实时仪表量程取会话峰值，下限 40 tps。
+
+## 开发
+
+```bash
+npm run check   # 类型检查
+npm test        # 单元测试 + 事件接线测试
+```
 
 ## 许可
 

@@ -3,12 +3,12 @@
 A three-row status bar for the [pi](https://pi.dev) coding agent: identity, this run's tools, and runtime stats — with a self-measured **tokens-per-second meter colored across ten speed tiers**.
 
 ```
- GLM-5.4(high) 󰆼 █░░░░░░░░░ 13.8% 󰉋 .pi  main
+ GLM-5.4(max)  󰆼 █░░░░░░░░░ 13.8%  󰉋 .pi   main 
 󱁤  ✓ bash ×16 · ✓ web-search-prime_web_search_prime ×1 · ✗ bash ×1 · ◐ read 3.0s
-󰐰  ✓ 3m 24s · cache 98% · turns 13 · 󰥔 2h 32m · 󱁤 84 · 󰊄 3.9M ·  ▃█▂▃▄▄▆▁▁█▆▂ 96 tps · μ 94 · p95 115
+󰐰  ✓ 3m 24s · cache 98% · turns 13 · 󰥔 2h 32m · 󱁤 84 · 󰒠 3.9M ·  ▃█▂▃▄▄▆▁▁█▆▂ 96 tps · μ 94 · p95 115
 ```
 
-While a reply streams, the tps segment becomes a live gauge: `⠹ ▕███████▋···▏ 47 tps` (`⠹ ▕···········▏ -- tps` until the first token arrives).
+Colors, block backgrounds and most icons do not show here; the icon names are listed below. While a reply streams, the tps segment becomes a live gauge: `⠹ ▕███████▋···▏ 47 tps` (`⠹ ▕···········▏ -- tps` until the first token arrives).
 
 ## Install
 
@@ -16,17 +16,33 @@ While a reply streams, the tps segment becomes a live gauge: `⠹ ▕███�
 pi install npm:pi-prism-status-bar
 ```
 
-Requires pi ≥ 1.7 (verified on 1.7.0) and a [Nerd Font](https://www.nerdfonts.com/) for the default icons (or set `"icons": "ascii"`). Do not enable another footer extension at the same time (pi-statusline, pi-footer, …) — the last one to call `setFooter` wins.
+Requires pi ≥ 1.7 (verified on 1.7.0) and a [Nerd Font](https://www.nerdfonts.com/) **v3** for the default icons (or set `"icons": "ascii"`). Do not enable another footer extension at the same time (pi-statusline, pi-footer, …) — the last one to call `setFooter` wins.
 
 ## What it shows
 
 | Row | Contents |
 |---|---|
-| 1 Identity | model, thinking level (theme gradient), context bar + % (accent → warning → error at `warn` / `danger`), working directory, git branch |
-| 2 Tools | this run's tool calls grouped by name and outcome (`✓` / `✗` / `◐` with elapsed), folded to `+N` beyond `maxGroups`; a tool cut short by Esc is not counted as a failure |
+| 1 Identity | model, thinking level (a bold rainbow on the model's highest level, otherwise the theme color; hidden on models without reasoning), context bar + % (accent → warning → error at `warn` / `danger`), working directory, git branch |
+| 2 Tools | this run's tool calls grouped by name and outcome (`✓` / `✗` / `◐` with elapsed); finished groups fold into `+N` beyond `maxGroups`, running tools are always listed; a tool cut short by Esc is not counted as a failure |
 | 3 Runtime | run status and elapsed, last-turn cache hit rate, LLM turns, session duration, session tool calls, session tokens, tps |
 
+Row 1 is drawn as blocks, each tinted with the color of what it shows and joined by powerline separators. The tints come from the theme, so they follow light and dark themes and change with the context threshold. Set `"style": "plain"` for text only.
+
 On narrow terminals each row drops its least important segments first; nothing ever wraps.
+
+## Icons
+
+| Element | Nerd Font | ASCII |
+|---|---|---|
+| Model | `nf-oct-cpu` | — |
+| Context | `nf-md-database` | `ctx` |
+| Directory | `nf-md-folder` | — |
+| Git branch | `nf-dev-git_branch` | `git:` |
+| Run status | `nf-md-pulse` | — |
+| Session duration | `nf-md-clock` | `up` |
+| Tools (this run / session) | `nf-md-tools` | `tools` |
+| Session tokens | `nf-md-sigma` | `tok` |
+| Block separator | `nf-pl-left_hard_divider` | blocks are off |
 
 ## Speed tiers
 
@@ -54,6 +70,7 @@ Settings live under `piPrism` in `~/.pi/agent/settings.json` (or a project `.pi/
   "piPrism": {
     "enabled": true,
     "icons": "nerd",
+    "style": "blocks",
     "context": { "warn": 50, "danger": 80, "barWidth": 10 },
     "cache": { "good": 80, "ok": 50 },
     "tools": { "maxGroups": 4 },
@@ -66,6 +83,7 @@ Settings live under `piPrism` in `~/.pi/agent/settings.json` (or a project `.pi/
 |---|---|---|---|
 | `enabled` | `true` | boolean | `false` restores pi's footer |
 | `icons` | `"nerd"` | `"nerd"` \| `"ascii"` | `ascii` needs no Nerd Font |
+| `style` | `"blocks"` | `"blocks"` \| `"plain"` | row 1 as tinted blocks with powerline separators, or text only (always plain with `ascii` icons) |
 | `context.warn` / `context.danger` | 50 / 80 | 0–100 | context bar color thresholds (%) |
 | `context.barWidth` | 10 | 3–20 | context bar cells |
 | `cache.good` / `cache.ok` | 80 / 50 | 0–100 | cache hit color thresholds (%) |
@@ -83,6 +101,13 @@ Settings live under `piPrism` in `~/.pi/agent/settings.json` (or a project `.pi/
 ## How tps is measured
 
 Per assistant message, from the **first streamed delta** (so time-to-first-token does not count), text, thinking and tool-call deltas are counted as `chars / 4` tokens while streaming, and the provider's `usage.output` replaces the estimate when the message ends. Messages shorter than 0.1 s are not sampled. `avg` is the rolling 60 s window, `μ` and `p95` are session-wide. The live gauge scales to the session peak with a floor of 40 tps.
+
+## Develop
+
+```bash
+npm run check   # type-check
+npm test        # unit + wiring tests
+```
 
 ## License
 
