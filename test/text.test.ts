@@ -1,0 +1,66 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { bar, cleanName, fmtDuration, fmtTokens, ICONS } from "../src/text.ts";
+import { MODEL } from "./support/theme.ts";
+
+test("fmtDuration: seconds with one decimal under 10s, then integer units", () => {
+	assert.equal(fmtDuration(4200), "4.2s");
+	assert.equal(fmtDuration(42_000), "42s");
+	assert.equal(fmtDuration(204_000), "3m 24s");
+	assert.equal(fmtDuration(2 * 3_600_000 + 32 * 60_000), "2h 32m");
+	assert.equal(fmtDuration(27 * 3_600_000), "1d 3h");
+	assert.equal(fmtDuration(-5), "0.0s");
+	// Upper boundaries of each unit bucket.
+	assert.equal(fmtDuration(59_999), "59s");
+	assert.equal(fmtDuration(3_599_999), "59m 59s");
+	assert.equal(fmtDuration(86_399_999), "23h 59m");
+	assert.equal(fmtDuration(86_400_000), "1d 0h");
+});
+
+test("fmtTokens: matches pi's built-in formatTokens", () => {
+	assert.deepEqual([999, 1234, 45_600, 3_900_000, 12_000_000].map(fmtTokens), ["999", "1.2k", "46k", "3.9M", "12M"]);
+});
+
+test("bar: rounds the filled cell count, clamps, keeps one cell for any non-zero fill, and has an ascii variant", () => {
+	assert.equal(bar(0.138, 10, "nerd"), "█░░░░░░░░░");
+	assert.equal(bar(0.03, 10, "nerd"), "█░░░░░░░░░");
+	assert.equal(bar(0.6, 5, "ascii"), "###--");
+	assert.equal(bar(1.5, 3, "nerd"), "███");
+	assert.equal(bar(-1, 3, "nerd"), "░░░");
+	assert.equal(bar(0, 3, "nerd"), "░░░");
+	assert.equal(bar(0.95, 10, "nerd"), "██████████");
+});
+
+test("ICONS: every nerd glyph is one pinned Nerd Font v3 code point; both sets share keys", () => {
+	const ranges = /^[\uE0A0-\uE0D7\uE700-\uE810\uEA60-\uEC7F\uF000-\uF2E0\u{F0001}-\u{F1AF0}\u{F400}-\u{F533}]$/u;
+	for (const [use, g] of Object.entries(ICONS.nerd))
+		assert.ok(ranges.test(g), `${use}: U+${g.codePointAt(0)!.toString(16).toUpperCase()} is outside Nerd Font v3`);
+	assert.deepEqual(Object.keys(ICONS.nerd).sort(), Object.keys(ICONS.ascii).sort());
+	// oct-cpu · md-database · md-folder · dev-git_branch · md-tools · md-pulse · md-clock · md-sigma
+	assert.deepEqual(ICONS.nerd, {
+		model: "\u{F4BC}",
+		ctx: "\u{F01BC}",
+		dir: "\u{F024B}",
+		git: "\uE725",
+		tools: "\u{F1064}",
+		run: "\u{F0430}",
+		up: "\u{F0954}",
+		toolCount: "\u{F1064}",
+		tok: "\u{F04A0}",
+	});
+	assert.deepEqual(ICONS.ascii, {
+		model: "",
+		ctx: "ctx",
+		dir: "",
+		git: "git:",
+		tools: "",
+		run: "",
+		up: "up",
+		toolCount: "tools",
+		tok: "tok",
+	});
+});
+
+test("cleanName: strips control and format characters (bidi overrides, zero-width) and nothing else", () => {
+	assert.equal(cleanName("web\u202Esearch\u200B\nok\u{F4BC} 宽度"), `websearchok${MODEL} 宽度`);
+});

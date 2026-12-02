@@ -3,23 +3,10 @@ import { readFileSync } from "node:fs";
 import { type TestContext, test } from "node:test";
 import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 import type { Component, TUI } from "@earendil-works/pi-tui";
-import {
-	backgroundAnsi,
-	type Color,
-	colorToOklch,
-	foregroundAnsi,
-	rgbColor,
-	stripTerminalSequences,
-	visibleWidth,
-} from "@earendil-works/pi-tui";
+import { backgroundAnsi, colorToOklch, rgbColor, visibleWidth } from "@earendil-works/pi-tui";
 import prism, {
-	bar,
-	cleanName,
 	countUntracked,
 	type EntryLike,
-	fit,
-	fmtDuration,
-	fmtTokens,
 	fmtTps,
 	GIT_POLL_MS,
 	type GitRunner,
@@ -27,7 +14,6 @@ import prism, {
 	gauge,
 	gitStatusText,
 	gradient,
-	ICONS,
 	newRun,
 	newToolState,
 	PRISM_VERSION,
@@ -36,18 +22,14 @@ import prism, {
 	parseNumstat,
 	plainBrush,
 	type ReasoningCapable,
-	type Row,
 	type RunState,
 	rainbow,
 	readGitStatus,
-	renderRows,
 	row1,
 	row2,
 	row3,
-	type Seg,
 	type SessStats,
 	safeFg,
-	seg,
 	sessionStats,
 	sparkline,
 	type ThinkingLevel,
@@ -65,128 +47,28 @@ import prism, {
 	tpsNum,
 } from "./index.ts";
 import { type Config, DEFAULTS } from "./src/config.ts";
-
-/** Each token's 256-colour index, and the colour pi's built-in dark theme gives it (what `colors` hands to blocks). */
-const TOKENS: Record<string, readonly [index: number, hex: string]> = {
-	text: [7, "#dee0e1"],
-	muted: [8, "#9da5a9"],
-	dim: [8, "#7e888e"],
-	borderMuted: [8, "#768186"],
-	accent: [13, "#a798d7"],
-	success: [2, "#68b78d"],
-	warning: [3, "#cd9a22"],
-	error: [1, "#ea7f81"],
-	mdLink: [12, "#69add0"],
-	bashMode: [6, "#5eb286"],
-	thinkingOff: [8, "#6c767b"],
-	thinkingMinimal: [14, "#68808d"],
-	thinkingLow: [14, "#5489a4"],
-	thinkingMedium: [13, "#6185cc"],
-	thinkingHigh: [13, "#9776e5"],
-	thinkingXhigh: [5, "#de54c1"],
-	thinkingMax: [1, "#fe5462"],
-	toolPendingBg: [17, "#34383a"],
-};
-const hexRgb = (hex: string): Color =>
-	rgbColor(
-		Number.parseInt(hex.slice(1, 3), 16),
-		Number.parseInt(hex.slice(3, 5), 16),
-		Number.parseInt(hex.slice(5, 7), 16),
-	);
-
-/**
- * Structural stand-in for pi's Theme, faithful where rendering depends on it: `fg()` closes with SGR 39
- * and `bg()` with 49 (never a full reset), and `style()` closes in reverse order, so colours compose.
- */
-function mockTheme(ap: "dark" | "light" = "dark", mode: "truecolor" | "256color" = "truecolor"): Theme {
-	const code = (tok: string): string => {
-		if (!(tok in TOKENS)) throw new Error(`Unknown theme color: ${tok}`);
-		return `\x1b[38;5;${TOKENS[tok][0]}m`;
-	};
-	const ansi = (c: unknown, bg: boolean): string => {
-		if (typeof c !== "string") return (bg ? backgroundAnsi : foregroundAnsi)(c as Color, mode);
-		if (!(c in TOKENS)) throw new Error(`Unknown theme color: ${c}`);
-		return `${bg ? "\x1b[48" : "\x1b[38"};5;${TOKENS[c][0]}m`;
-	};
-	return {
-		appearance: ap,
-		colors: Object.fromEntries(Object.keys(TOKENS).map((k) => [k, hexRgb(TOKENS[k]![1])])),
-		style: (text: string, o: { fg?: unknown; bg?: unknown; bold?: boolean }): string => {
-			let prefix = "";
-			let suffix = "";
-			if (o.fg !== undefined) {
-				prefix += ansi(o.fg, false);
-				suffix = "\x1b[39m";
-			}
-			if (o.bg !== undefined) {
-				prefix += ansi(o.bg, true);
-				suffix = `\x1b[49m${suffix}`;
-			}
-			if (o.bold) {
-				prefix += "\x1b[1m";
-				suffix = `\x1b[22m${suffix}`;
-			}
-			return `${prefix}${text}${suffix}`;
-		},
-		fg: (tok: string, s: string) => `${code(tok)}${s}\x1b[39m`,
-		bg: (tok: string, s: string) => `${ansi(tok, true)}${s}\x1b[49m`,
-		bold: (s: string) => `\x1b[1m${s}\x1b[22m`,
-		getColorMode: () => mode,
-		getFgAnsi: (tok: string) => code(tok),
-		getThinkingBorderColor: (lvl: string) => (s: string) =>
-			`${code(`thinking${lvl[0]!.toUpperCase()}${lvl.slice(1)}`)}${s}\x1b[39m`,
-	} as unknown as Theme;
-}
-const T = mockTheme();
-const plain = (s: string): string => stripTerminalSequences(s);
-const paint = (tok: string, s: string): string => `\x1b[38;5;${TOKENS[tok]![0]}m${s}\x1b[39m`;
-const rgb = (hex: string): string => {
-	const [r, g, b] = [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
-	return `\x1b[38;2;${r};${g};${b}m`;
-};
-
-// Nerd Font glyphs by name: oct-cpu, md-database, md-folder, dev-git_branch, md-tools, md-pulse, md-clock, md-sigma, pl triangle.
-const MODEL = "\u{F4BC}",
-	CTX = "\u{F01BC}",
-	DIR = "\u{F024B}",
-	GIT = "\uE725",
-	TOOLS = "\u{F1064}",
-	RUN = "\u{F0430}",
-	UP = "\u{F0954}",
-	TOK = "\u{F04A0}",
-	ARROW = "\uE0B0";
+import { fit, type Row, renderRows, type Seg } from "./src/segments.ts";
+import { ICONS } from "./src/text.ts";
+import {
+	ARROW,
+	CTX,
+	DIR,
+	GIT,
+	MODEL,
+	mockTheme,
+	paint,
+	plain,
+	RUN,
+	rgb,
+	T,
+	TOK,
+	TOOLS,
+	UP,
+} from "./test/support/theme.ts";
 
 test("version: PRISM_VERSION is the package version", () => {
 	const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")) as { version: string };
 	assert.equal(PRISM_VERSION, pkg.version);
-});
-
-test("fmtDuration: seconds with one decimal under 10s, then integer units", () => {
-	assert.equal(fmtDuration(4200), "4.2s");
-	assert.equal(fmtDuration(42_000), "42s");
-	assert.equal(fmtDuration(204_000), "3m 24s");
-	assert.equal(fmtDuration(2 * 3_600_000 + 32 * 60_000), "2h 32m");
-	assert.equal(fmtDuration(27 * 3_600_000), "1d 3h");
-	assert.equal(fmtDuration(-5), "0.0s");
-	// Upper boundaries of each unit bucket.
-	assert.equal(fmtDuration(59_999), "59s");
-	assert.equal(fmtDuration(3_599_999), "59m 59s");
-	assert.equal(fmtDuration(86_399_999), "23h 59m");
-	assert.equal(fmtDuration(86_400_000), "1d 0h");
-});
-
-test("fmtTokens: matches pi's built-in formatTokens", () => {
-	assert.deepEqual([999, 1234, 45_600, 3_900_000, 12_000_000].map(fmtTokens), ["999", "1.2k", "46k", "3.9M", "12M"]);
-});
-
-test("bar: rounds the filled cell count, clamps, keeps one cell for any non-zero fill, and has an ascii variant", () => {
-	assert.equal(bar(0.138, 10, "nerd"), "█░░░░░░░░░");
-	assert.equal(bar(0.03, 10, "nerd"), "█░░░░░░░░░");
-	assert.equal(bar(0.6, 5, "ascii"), "###--");
-	assert.equal(bar(1.5, 3, "nerd"), "███");
-	assert.equal(bar(-1, 3, "nerd"), "░░░");
-	assert.equal(bar(0, 3, "nerd"), "░░░");
-	assert.equal(bar(0.95, 10, "nerd"), "██████████");
 });
 
 test("safeFg: falls back to muted when the theme lacks a token", () => {
@@ -197,110 +79,6 @@ test("safeFg: falls back to muted when the theme lacks a token", () => {
 test("tokenColor: a token's concrete colour, undefined when the theme lacks it", () => {
 	assert.deepEqual(tokenColor(T, "toolPendingBg"), rgbColor(0x34, 0x38, 0x3a));
 	assert.equal(tokenColor({ ...T, colors: {} } as Theme, "toolPendingBg"), undefined);
-});
-
-test("ICONS: every nerd glyph is one pinned Nerd Font v3 code point; both sets share keys", () => {
-	const ranges = /^[\uE0A0-\uE0D7\uE700-\uE810\uEA60-\uEC7F\uF000-\uF2E0\u{F0001}-\u{F1AF0}\u{F400}-\u{F533}]$/u;
-	for (const [use, g] of Object.entries(ICONS.nerd))
-		assert.ok(ranges.test(g), `${use}: U+${g.codePointAt(0)!.toString(16).toUpperCase()} is outside Nerd Font v3`);
-	assert.deepEqual(Object.keys(ICONS.nerd).sort(), Object.keys(ICONS.ascii).sort());
-	// oct-cpu · md-database · md-folder · dev-git_branch · md-tools · md-pulse · md-clock · md-sigma
-	assert.deepEqual(ICONS.nerd, {
-		model: "\u{F4BC}",
-		ctx: "\u{F01BC}",
-		dir: "\u{F024B}",
-		git: "\uE725",
-		tools: "\u{F1064}",
-		run: "\u{F0430}",
-		up: "\u{F0954}",
-		toolCount: "\u{F1064}",
-		tok: "\u{F04A0}",
-	});
-	assert.deepEqual(ICONS.ascii, {
-		model: "",
-		ctx: "ctx",
-		dir: "",
-		git: "git:",
-		tools: "",
-		run: "",
-		up: "up",
-		toolCount: "tools",
-		tok: "tok",
-	});
-});
-
-test("cleanName: strips control and format characters (bidi overrides, zero-width) and nothing else", () => {
-	assert.equal(cleanName("web\u202Esearch\u200B\nok\u{F4BC} 宽度"), `websearchok${MODEL} 宽度`);
-});
-
-test("fit: joins with the separator when everything fits; counts separator width; empty → empty", () => {
-	assert.equal(fit([seg("a", 1), seg("b", 2)], 10, " · "), "a · b");
-	assert.equal(fit([seg("a", 1), seg("b", 1)], 2, " "), "a");
-	assert.equal(fit([], 10, " "), "");
-});
-
-test("fit: drops the lowest priority first, rightmost on ties", () => {
-	const s = [seg("aa", 5), seg("bb", 1), seg("cc", 1)];
-	assert.equal(fit(s, 5, ""), "aabb");
-	assert.equal(fit(s, 3, ""), "aa");
-});
-
-test("fit: swaps to a fallback before dropping, follows the chain, then drops", () => {
-	const chain = seg("LONG", 90, { fallback: () => seg("mid", 50, { fallback: () => seg("x", 30) }) });
-	const s = [seg("A", 100), chain];
-	assert.equal(fit(s, 10, ""), "ALONG");
-	assert.equal(fit(s, 4, ""), "Amid");
-	assert.equal(fit(s, 2, ""), "Ax");
-	assert.equal(fit(s, 1, ""), "A");
-});
-
-test("fit: sticky segments survive and the line is truncated when only sticky remain", () => {
-	const s = [seg("abc", 100, { sticky: true }), seg("de", 1, { sticky: true })];
-	assert.equal(fit(s, 5, ""), "abcde");
-	const t = fit(s, 4, "");
-	assert.equal(visibleWidth(t), 4);
-	assert.ok(t.startsWith("abc") && t.includes("…"));
-});
-
-test("fit: widths ignore ANSI codes", () => {
-	const colored = seg("\x1b[31mab\x1b[0m", 1);
-	assert.equal(colored.w, 2);
-	assert.equal(fit([colored, seg("c", 1)], 3, ""), "\x1b[31mab\x1b[0mc");
-	assert.equal(fit([seg("宽度", 1), seg("x", 1)], 4, ""), "宽度");
-	// Everything dropped → "" (how row 2 hides); sticky survives a lower-pri neighbour that does not fit.
-	assert.equal(fit([seg("ab", 1)], 1, ""), "");
-	assert.equal(fit([seg("m", 100, { sticky: true }), seg("x", 1)], 1, ""), "m");
-});
-
-test("fit: zero-width segments never leave a stray separator", () => {
-	assert.equal(fit([seg("a", 2), seg("", 1), seg("b", 3)], 10, " "), "a b");
-	assert.equal(fit([seg("a", 2), seg("", 1)], 10, " "), "a");
-	assert.equal(
-		fit([seg("a", 2), seg("", 1)], 10, " ", () => "]"),
-		"a]",
-	);
-	// A fallback that shortens to nothing drops the segment instead of parking it.
-	assert.equal(fit([seg("abc", 1, { fallback: () => seg("", 9) }), seg("de", 5)], 2, ""), "de");
-});
-
-test("fit: a separator function sees both neighbours; the tail lands only when everything fits", () => {
-	const a = seg("aa", 3, { sticky: true }),
-		b = seg("bb", 1),
-		c = seg("cc", 2);
-	const sep = (l: Seg, r: Seg): string => (l.pri < r.pri ? "|" : "/");
-	const tail = (last: Seg): string => `[${last.text}]`;
-	assert.equal(fit([a, b, c], 13, sep, tail), "aa/bb|cc[cc]");
-	assert.equal(fit([a, b, c], 12, sep, tail), "aa/bb|cc[cc]");
-	assert.equal(fit([a, b, c], 11, sep, tail), "aa/cc[cc]");
-	assert.equal(fit([a, b, c], 6, sep, tail), "aa[aa]");
-	assert.equal(fit([a, b, c], 3, sep, tail), "aa"); // the sticky segment fits alone, but not with the tail
-	assert.equal(plain(fit([a, b, c], 1, sep, tail)), "…");
-});
-
-test("renderRows: fits each row, drops empty lines, and closes every attribute a line opened", () => {
-	const r = (segs: Seg[], sep = " "): Row => ({ segs, sep });
-	assert.deepEqual(renderRows([r([seg("a", 1)]), r([]), r([seg("b", 1)], " · ")], 10), ["a\x1b[0m", "b\x1b[0m"]);
-	assert.deepEqual(renderRows([r([], " · ")], 10), []);
 });
 
 test("tierOf: ten tiers with the spec's boundaries", () => {
@@ -951,18 +729,6 @@ test("row1 blocks: the identity block's slate follows the appearance and the col
 		blocksOf(coveredCells(renderRows([row1(row1In, DEFAULTS, theme)], 200)[0]!, "")).map((b) => b.bg);
 	assert.deepEqual(bgs(other).slice(0, 1), bgs(T).slice(0, 1));
 	assert.notDeepEqual(bgs(other).slice(1), bgs(T).slice(1));
-});
-
-test("renderRows: a row's `lead` is a fixed prefix — counted against the width, kept when segments drop, never a row on its own", () => {
-	const row: Row = { segs: [seg("ab", 10), seg("cd", 5)], sep: " · ", lead: " " };
-	const out = renderRows([row], 8);
-	assert.equal(plain(out[0]!), " ab · cd");
-	assert.ok(out[0]!.endsWith("\x1b[0m"));
-	// One column short: the lower-priority segment goes, not the lead.
-	assert.equal(plain(renderRows([row], 7)[0]!), " ab");
-	// A lead without segments is an empty row, dropped like any other.
-	assert.deepEqual(renderRows([{ segs: [], sep: " · ", lead: " " }], 80), []);
-	assert.deepEqual(renderRows([row], 0), []);
 });
 
 test("row1 blocks: a shortened segment keeps its block, and the row still sheds segments in order", () => {
