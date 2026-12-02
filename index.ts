@@ -1,9 +1,26 @@
-import type { ExtensionAPI, ExtensionContext, ReadonlyFooterDataProvider, Theme, ThemeAppearance, ThemeColor, ThemeToken } from "@earendil-works/pi-coding-agent";
-import type { Component, Focusable, TUI } from "@earendil-works/pi-tui";
-import { backgroundAnsi, colorToOklch, foregroundAnsi, mixColors, parseColor, truncateToWidth, visibleWidth, type Color } from "@earendil-works/pi-tui";
 import { execFile } from "node:child_process";
-import { basename } from "node:path";
 import { homedir } from "node:os";
+import { basename } from "node:path";
+import type {
+	ExtensionAPI,
+	ExtensionContext,
+	ReadonlyFooterDataProvider,
+	Theme,
+	ThemeAppearance,
+	ThemeColor,
+	ThemeToken,
+} from "@earendil-works/pi-coding-agent";
+import type { Component, Focusable, TUI } from "@earendil-works/pi-tui";
+import {
+	backgroundAnsi,
+	type Color,
+	colorToOklch,
+	foregroundAnsi,
+	mixColors,
+	parseColor,
+	truncateToWidth,
+	visibleWidth,
+} from "@earendil-works/pi-tui";
 
 // pi-prism-status-bar — three-row status bar with a ten-tier tps meter for the pi coding agent.
 // Pure functions are exported for `node --test`; the default export wires them into pi.
@@ -66,7 +83,8 @@ function obj(raw: unknown, path: string, warnings: Warnings): Record<string, unk
 function num(raw: unknown, path: NumPath, def: number, warnings: Warnings): number {
 	const [lo, hi] = RANGES[path];
 	if (typeof raw === "number" && Number.isInteger(raw) && raw >= lo && raw <= hi) return raw;
-	if (raw !== undefined) warnings.push(`piPrism.${path}: expected an integer ${lo}–${hi}, got ${show(raw)}; using ${def}`);
+	if (raw !== undefined)
+		warnings.push(`piPrism.${path}: expected an integer ${lo}–${hi}, got ${show(raw)}; using ${def}`);
 	return def;
 }
 
@@ -78,7 +96,10 @@ function bool(raw: unknown, path: string, def: boolean, warnings: Warnings): boo
 
 function oneOf<T extends string>(raw: unknown, path: string, allowed: readonly [T, ...T[]], warnings: Warnings): T {
 	if ((allowed as readonly unknown[]).includes(raw)) return raw as T;
-	if (raw !== undefined) warnings.push(`${path}: expected ${allowed.map((a) => `"${a}"`).join(" or ")}, got ${show(raw)}; using "${allowed[0]}"`);
+	if (raw !== undefined)
+		warnings.push(
+			`${path}: expected ${allowed.map((a) => `"${a}"`).join(" or ")}, got ${show(raw)}; using "${allowed[0]}"`,
+		);
 	return allowed[0];
 }
 
@@ -259,7 +280,8 @@ export function fit(segs: readonly Seg[], width: number, sep: Join = " ", tail?:
 	const list = segs.filter((s) => s.w > 0);
 	const between = (l: Seg[], i: number): string => (typeof sep === "function" ? sep(l[i - 1]!, l[i]!) : sep);
 	const end = (l: Seg[]): string => (tail && l.length > 0 ? tail(l.at(-1)!) : "");
-	const widthOf = (l: Seg[]): number => l.reduce((a, s, i) => a + s.w + (i > 0 ? visibleWidth(between(l, i)) : 0), visibleWidth(end(l)));
+	const widthOf = (l: Seg[]): number =>
+		l.reduce((a, s, i) => a + s.w + (i > 0 ? visibleWidth(between(l, i)) : 0), visibleWidth(end(l)));
 	for (let guard = 0; guard < 64 && list.length > 0 && widthOf(list) > width; guard++) {
 		let idx = -1;
 		for (let i = 0; i < list.length; i++) {
@@ -589,7 +611,9 @@ export function toolSeg(t: ToolState, maxGroups: number, icons: Icons, theme: Th
 	}
 	const running: string[] = [];
 	for (const r of t.running.values()) {
-		running.push(`${theme.fg("warning", "◐")} ${theme.fg("text", r.name)} ${theme.fg("dim", fmtDuration(now - r.startMs))}`);
+		running.push(
+			`${theme.fg("warning", "◐")} ${theme.fg("text", r.name)} ${theme.fg("dim", fmtDuration(now - r.startMs))}`,
+		);
 		total++;
 	}
 	if (done.length + running.length === 0) return undefined;
@@ -599,7 +623,9 @@ export function toolSeg(t: ToolState, maxGroups: number, icons: Icons, theme: Th
 	if (folded > 0) parts.push(theme.fg("dim", `+${folded}`));
 	const head = icons.tools ? `${theme.fg("muted", icons.tools)}  ` : "";
 	const count = plainCount(icons.toolCount, total, theme);
-	return seg(`${head}${parts.join(theme.fg("dim", " · "))}`, PRI.tools, { fallback: () => seg(count, PRI.toolsCount) });
+	return seg(`${head}${parts.join(theme.fg("dim", " · "))}`, PRI.tools, {
+		fallback: () => seg(count, PRI.toolsCount),
+	});
 }
 
 function plainCount(icon: string, total: number, theme: Theme): string {
@@ -632,7 +658,8 @@ export interface SessStats {
 }
 
 const finite = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
-const usageTotal = (u: UsageLike | undefined): number => (u ? finite(u.input) + finite(u.output) + finite(u.cacheRead) + finite(u.cacheWrite) : 0);
+const usageTotal = (u: UsageLike | undefined): number =>
+	u ? finite(u.input) + finite(u.output) + finite(u.cacheRead) + finite(u.cacheWrite) : 0;
 
 /** Same accounting as pi's built-in footer: every entry kind that carries `usage` contributes. */
 export function sessionStats(entries: readonly EntryLike[], timestamp: string | undefined, now: number): SessStats {
@@ -702,7 +729,9 @@ const RAINBOW: Record<ThemeAppearance, readonly Color[]> = {
 export function rainbow(text: string, theme: Theme, brush: Brush): string {
 	const stops = RAINBOW[theme.appearance];
 	const chars = [...text];
-	return chars.map((c, i) => brush.color(stops[Math.round((i * (stops.length - 1)) / Math.max(1, chars.length - 1))]!, c)).join("");
+	return chars
+		.map((c, i) => brush.color(stops[Math.round((i * (stops.length - 1)) / Math.max(1, chars.length - 1))]!, c))
+		.join("");
 }
 
 // ── Git working tree ─────────────────────────────────────────────────────────
@@ -751,15 +780,26 @@ export function countUntracked(out: string): number {
  * that cannot be diffed (a repository without commits) falls back to the empty tree.
  */
 export async function readGitStatus(run: GitRunner, cwd: string): Promise<GitStatus> {
-	const [head, others] = await Promise.all([run(["diff", "--numstat", "HEAD"], cwd), run(["ls-files", "--others", "--exclude-standard", "--directory", "--", ":/"], cwd)]);
+	const [head, others] = await Promise.all([
+		run(["diff", "--numstat", "HEAD"], cwd),
+		run(["ls-files", "--others", "--exclude-standard", "--directory", "--", ":/"], cwd),
+	]);
 	const numstat = head ?? (await run(["diff", "--numstat", EMPTY_TREE], cwd));
-	return { ...(numstat === null ? { added: null, deleted: null } : parseNumstat(numstat)), untracked: countUntracked(others ?? "") };
+	return {
+		...(numstat === null ? { added: null, deleted: null } : parseNumstat(numstat)),
+		untracked: countUntracked(others ?? ""),
+	};
 }
 
 const SYSTEM_GIT: GitRunner = (args, cwd) =>
 	new Promise((resolve) => {
 		// `--no-optional-locks`: never write the index, so a read cannot hold up a git command of the user's.
-		execFile("git", ["--no-optional-locks", ...args], { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }, (error, stdout) => resolve(error ? null : stdout));
+		execFile(
+			"git",
+			["--no-optional-locks", ...args],
+			{ cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+			(error, stdout) => resolve(error ? null : stdout),
+		);
 	});
 
 export interface GitReader {
@@ -906,7 +946,8 @@ export interface TpsView {
 
 /** `󰆼 █░░░░░░░░░ 13.8%` → `󰆼 █░░░░ 14%` → `󰆼 14%`; icon, bar and percent share the threshold color (dim when unknown). */
 function ctxSeg(pct: number | null, cfg: Config, icon: string, piece: (tint: ThemeColor) => Piece): Seg {
-	const token: ThemeColor = pct === null ? "dim" : pct >= cfg.context.danger ? "error" : pct >= cfg.context.warn ? "warning" : "accent";
+	const token: ThemeColor =
+		pct === null ? "dim" : pct >= cfg.context.danger ? "error" : pct >= cfg.context.warn ? "warning" : "accent";
 	const p = piece(token);
 	const { brush } = p;
 	// A piece's trailing space is part of the piece, so it shares the block's background.
@@ -914,8 +955,16 @@ function ctxSeg(pct: number | null, cfg: Config, icon: string, piece: (tint: The
 	if (pct === null) return p.make(`${prefix}${brush.fg(token, `${"─".repeat(cfg.context.barWidth)} ?`)}`, PRI.ctx);
 	const rounded = `${Math.round(pct)}%`;
 	const min = p.make(`${prefix}${brush.fg(token, rounded)}`, PRI.ctxMin);
-	const mid = p.make(`${prefix}${brush.fg(token, `${bar(pct / 100, 5, cfg.icons)} `)}${brush.fg(token, rounded)}`, PRI.ctxMid, { fallback: () => min });
-	return p.make(`${prefix}${brush.fg(token, `${bar(pct / 100, cfg.context.barWidth, cfg.icons)} `)}${brush.fg(token, `${pct.toFixed(1)}%`)}`, PRI.ctx, { fallback: () => mid });
+	const mid = p.make(
+		`${prefix}${brush.fg(token, `${bar(pct / 100, 5, cfg.icons)} `)}${brush.fg(token, rounded)}`,
+		PRI.ctxMid,
+		{ fallback: () => min },
+	);
+	return p.make(
+		`${prefix}${brush.fg(token, `${bar(pct / 100, cfg.context.barWidth, cfg.icons)} `)}${brush.fg(token, `${pct.toFixed(1)}%`)}`,
+		PRI.ctx,
+		{ fallback: () => mid },
+	);
 }
 
 /**
@@ -926,7 +975,16 @@ function ctxSeg(pct: number | null, cfg: Config, icon: string, piece: (tint: The
  * colour render plain.
  */
 export function row1(
-	d: { model: string; thinking: ThinkingLevel | undefined; top: boolean; pct: number | null; cwd: string; home: string; branch: string | null; status?: GitStatus | null },
+	d: {
+		model: string;
+		thinking: ThinkingLevel | undefined;
+		top: boolean;
+		pct: number | null;
+		cwd: string;
+		home: string;
+		branch: string | null;
+		status?: GitStatus | null;
+	},
 	cfg: Config,
 	theme: Theme,
 ): Row {
@@ -944,18 +1002,36 @@ export function row1(
 		return { brush, make };
 	};
 	const model = piece("text", MODEL_BG[theme.appearance]);
-	const level = d.thinking ? (d.top ? model.brush.bold(rainbow(`(${d.thinking})`, theme, model.brush)) : model.brush.level(d.thinking, `(${d.thinking})`)) : "";
+	const level = d.thinking
+		? d.top
+			? model.brush.bold(rainbow(`(${d.thinking})`, theme, model.brush))
+			: model.brush.level(d.thinking, `(${d.thinking})`)
+		: "";
 	// Two cells between the identity icon and the name: bold text reads cramped against the glyph at one.
 	const modelIcon = icons.model ? model.brush.fg("muted", `${icons.model}  `) : "";
 	// Drawn in `text` on the fixed slate, so the identity block stays neutral and distinct from the context block's accent tint.
-	const segs = [model.make(`${modelIcon}${model.brush.bold(model.brush.fg("text", d.model))}${level}`, PRI.model, { sticky: true })];
+	const segs = [
+		model.make(`${modelIcon}${model.brush.bold(model.brush.fg("text", d.model))}${level}`, PRI.model, {
+			sticky: true,
+		}),
+	];
 	segs.push(ctxSeg(d.pct, cfg, icons.ctx, piece));
 	const dir = piece("mdLink");
 	const name = d.cwd === d.home ? "~" : basename(d.cwd);
-	segs.push(dir.make(icons.dir ? `${dir.brush.fg("mdLink", `${icons.dir} `)}${dir.brush.fg("mdLink", name)}` : dir.brush.fg("mdLink", name), PRI.dir));
+	segs.push(
+		dir.make(
+			icons.dir
+				? `${dir.brush.fg("mdLink", `${icons.dir} `)}${dir.brush.fg("mdLink", name)}`
+				: dir.brush.fg("mdLink", name),
+			PRI.dir,
+		),
+	);
 	const git = d.branch === "detached" ? piece("warning") : d.branch ? piece("bashMode") : undefined;
 	if (git && d.branch) {
-		const name = d.branch === "detached" ? git.brush.fg("warning", "⚠ detached") : `${icons.git ? git.brush.fg("bashMode", `${icons.git} `) : ""}${git.brush.fg("bashMode", d.branch)}`;
+		const name =
+			d.branch === "detached"
+				? git.brush.fg("warning", "⚠ detached")
+				: `${icons.git ? git.brush.fg("bashMode", `${icons.git} `) : ""}${git.brush.fg("bashMode", d.branch)}`;
 		const status = gitStatusText(d.status, git.brush);
 		// Under a narrow width the status goes first; the bare name survives one step longer, then the block.
 		segs.push(git.make(`${name}${status}`, PRI.branch, status ? { fallback: () => git.make(name, PRI.branch) } : {}));
@@ -975,7 +1051,12 @@ export function row1(
 export function gitStatusText(s: GitStatus | null | undefined, brush: Brush): string {
 	if (!s) return "";
 	const dim = (t: string): string => brush.fg("dim", t);
-	const lines = [s.added ? brush.fg("success", `+${s.added}`) : "", s.deleted ? brush.fg("error", `-${s.deleted}`) : ""].filter(Boolean).join(dim(" "));
+	const lines = [
+		s.added ? brush.fg("success", `+${s.added}`) : "",
+		s.deleted ? brush.fg("error", `-${s.deleted}`) : "",
+	]
+		.filter(Boolean)
+		.join(dim(" "));
 	const untracked = s.untracked ? brush.fg("warning", `?${s.untracked}`) : "";
 	if (!lines && !untracked) return "";
 	return `${dim(" (")}${lines}${lines && untracked ? dim("·") : ""}${untracked}${dim(")")}`;
@@ -995,7 +1076,9 @@ export function tpsSeg(v: TpsView | null, cfg: Config, theme: Theme, spin: numbe
 		const s = theme.fg("accent", SPIN[spin % SPIN.length]!);
 		// Before the first delta there is no rate yet: show `--` over an empty gauge instead of a red `0 tps`.
 		const num = `${v.live === null ? theme.fg("dim", "--") : tpsNum(v.live, theme)} ${unit}`;
-		return seg(`${s} ${gauge(v.live ?? 0, cfg.tps.gauge, v.peak, theme)} ${num}`, PRI.tps, { fallback: () => seg(`${s} ${num}`, PRI.tpsStats) });
+		return seg(`${s} ${gauge(v.live ?? 0, cfg.tps.gauge, v.peak, theme)} ${num}`, PRI.tps, {
+			fallback: () => seg(`${s} ${num}`, PRI.tpsStats),
+		});
 	}
 	if (v.avg <= 0 && v.mu <= 0) return undefined;
 	const sep = theme.fg("dim", " · ");
@@ -1005,7 +1088,9 @@ export function tpsSeg(v: TpsView | null, cfg: Config, theme: Theme, spin: numbe
 	if (v.avg <= 0) return seg(`${spark} ${stats}`, PRI.tps, { fallback: () => seg(stats, PRI.tpsStats) });
 	const plainTps = `${tpsNum(v.avg, theme)} ${unit}`;
 	const mid = `${plainTps}${sep}${stats}`;
-	return seg(`${spark} ${mid}`, PRI.tps, { fallback: () => seg(mid, PRI.tpsStats, { fallback: () => seg(plainTps, PRI.tpsAvg) }) });
+	return seg(`${spark} ${mid}`, PRI.tps, {
+		fallback: () => seg(mid, PRI.tpsStats, { fallback: () => seg(plainTps, PRI.tpsAvg) }),
+	});
 }
 
 /** Runtime: status + elapsed, cache hit, turns, session duration, session tools, session tokens, tps. */
@@ -1021,7 +1106,12 @@ export function row3(
 	let head = icons.run ? theme.fg("accent", icons.run) : "";
 	const r = d.run;
 	if (r.status !== "idle") {
-		const mark = r.status === "running" ? theme.fg("warning", "◐") : r.status === "done" ? theme.fg("success", "✓") : theme.fg("error", "✗");
+		const mark =
+			r.status === "running"
+				? theme.fg("warning", "◐")
+				: r.status === "done"
+					? theme.fg("success", "✓")
+					: theme.fg("error", "✗");
 		head += `${head ? "  " : ""}${mark} ${theme.fg("text", fmtDuration((r.status === "running" ? now : r.endMs) - r.startMs))}`;
 	}
 	if (head) out.push(seg(head, PRI.head, { sticky: true }));
@@ -1032,9 +1122,12 @@ export function row3(
 	}
 	if (r.turns > 0) out.push(seg(`${theme.fg("muted", "turns ")}${theme.fg("text", String(r.turns))}`, PRI.turns));
 	const s = d.sess;
-	if (s?.startMs != null) out.push(seg(theme.fg("dim", `${icons.up ? `${icons.up} ` : ""}${fmtDuration(now - s.startMs)}`), PRI.sessAge));
-	if (s && s.toolCalls > 0) out.push(seg(`${theme.fg("accent", icons.toolCount)} ${theme.fg("text", String(s.toolCalls))}`, PRI.sessTools));
-	if (s && s.tokens > 0) out.push(seg(theme.fg("success", `${icons.tok ? `${icons.tok} ` : ""}${fmtTokens(s.tokens)}`), PRI.sessTokens));
+	if (s?.startMs != null)
+		out.push(seg(theme.fg("dim", `${icons.up ? `${icons.up} ` : ""}${fmtDuration(now - s.startMs)}`), PRI.sessAge));
+	if (s && s.toolCalls > 0)
+		out.push(seg(`${theme.fg("accent", icons.toolCount)} ${theme.fg("text", String(s.toolCalls))}`, PRI.sessTools));
+	if (s && s.tokens > 0)
+		out.push(seg(theme.fg("success", `${icons.tok ? `${icons.tok} ` : ""}${fmtTokens(s.tokens)}`), PRI.sessTokens));
 	const t = tpsSeg(d.tps, cfg, theme, spin);
 	if (t) out.push(t);
 	return out;
@@ -1085,11 +1178,20 @@ export class PrismCard implements Component, Focusable {
 			th.fg("borderMuted", `╭${"─".repeat(inner)}╮`),
 			frame(` ${th.fg("accent", th.bold("prism"))}`),
 			frame(""),
-			label("enabled", `${onOff(this.cfg.enabled)}      ${th.fg("muted", "icons")} ${this.cfg.icons} · ${this.cfg.style}`),
-			label("context", `warn ${this.cfg.context.warn} · danger ${this.cfg.context.danger} · bar ${this.cfg.context.barWidth}`),
+			label(
+				"enabled",
+				`${onOff(this.cfg.enabled)}      ${th.fg("muted", "icons")} ${this.cfg.icons} · ${this.cfg.style}`,
+			),
+			label(
+				"context",
+				`warn ${this.cfg.context.warn} · danger ${this.cfg.context.danger} · bar ${this.cfg.context.barWidth}`,
+			),
 			label("cache", `good ${this.cfg.cache.good} · ok ${this.cfg.cache.ok}`),
 			label("tools", `maxGroups ${this.cfg.tools.maxGroups}`),
-			label("tps", `${onOff(this.cfg.tps.enabled)} · sparkline ${this.cfg.tps.sparkline} · gauge ${this.cfg.tps.gauge}`),
+			label(
+				"tps",
+				`${onOff(this.cfg.tps.enabled)} · sparkline ${this.cfg.tps.sparkline} · gauge ${this.cfg.tps.gauge}`,
+			),
 			frame(""),
 			frame(` ${th.fg("muted", "Speed tiers")}`),
 		];
@@ -1097,7 +1199,11 @@ export class PrismCard implements Component, Focusable {
 			const next = TIERS[i + 1];
 			const range = next ? `${t.from}–${next.from - 1}` : `≥ ${t.from}`;
 			const v = TIER_SAMPLES[i]!;
-			lines.push(frame(` ${paintTps("██", v, th)} ${th.fg("text", t.label.padEnd(10))}${th.fg("muted", range.padEnd(10))}${tpsNum(v, th)}`));
+			lines.push(
+				frame(
+					` ${paintTps("██", v, th)} ${th.fg("text", t.label.padEnd(10))}${th.fg("muted", range.padEnd(10))}${tpsNum(v, th)}`,
+				),
+			);
 		}
 		lines.push(frame(` ${th.fg("muted", "now")}     ${this.nowLine}`));
 		lines.push(frame(` ${th.fg("dim", "any key to close")}`));
@@ -1189,7 +1295,8 @@ export default function prism(pi: ExtensionAPI, timers: Timers = SYSTEM_TIMERS, 
 		if (!ctx) return null;
 		const m = ctx.sessionManager;
 		const key = `${m.getSessionId()}:${m.getLeafId()}`;
-		if (!sess || sess.key !== key) sess = { key, stats: sessionStats(m.getEntries(), m.getHeader()?.timestamp, Date.now()) };
+		if (!sess || sess.key !== key)
+			sess = { key, stats: sessionStats(m.getEntries(), m.getHeader()?.timestamp, Date.now()) };
 		return sess.stats;
 	};
 
@@ -1197,7 +1304,15 @@ export default function prism(pi: ExtensionAPI, timers: Timers = SYSTEM_TIMERS, 
 		if (!cfg.tps.enabled) return null;
 		const now = Date.now();
 		const s = tps.stats(now);
-		return { streaming: tps.streaming, live: tps.live(now), spark: tps.spark, avg: s.avg, mu: s.mu, p95: s.p95, peak: tps.peak };
+		return {
+			streaming: tps.streaming,
+			live: tps.live(now),
+			spark: tps.spark,
+			avg: s.avg,
+			mu: s.mu,
+			p95: s.p95,
+			peak: tps.peak,
+		};
 	};
 
 	/** pi's own branch lookup says null outside a repository: nothing to read there, and the old status goes. */
@@ -1235,7 +1350,16 @@ export default function prism(pi: ExtensionAPI, timers: Timers = SYSTEM_TIMERS, 
 				[
 					identity,
 					below(row2(tools, cfg, host.theme, now), " · "),
-					below(row3({ run, cacheHit: sessNow?.cacheHit ?? null, sess: sessNow, tps: tpsView() }, cfg, host.theme, now, spin), " · "),
+					below(
+						row3(
+							{ run, cacheHit: sessNow?.cacheHit ?? null, sess: sessNow, tps: tpsView() },
+							cfg,
+							host.theme,
+							now,
+							spin,
+						),
+						" · ",
+					),
 				],
 				width,
 			);
@@ -1308,7 +1432,12 @@ export default function prism(pi: ExtensionAPI, timers: Timers = SYSTEM_TIMERS, 
 	pi.on("agent_end", (event) => {
 		run.endMs = Date.now();
 		const last = event.messages.at(-1);
-		run.status = last?.role === "assistant" && last.stopReason === "aborted" ? "cancelled" : last?.role === "assistant" && last.stopReason === "error" ? "failed" : "done";
+		run.status =
+			last?.role === "assistant" && last.stopReason === "aborted"
+				? "cancelled"
+				: last?.role === "assistant" && last.stopReason === "error"
+					? "failed"
+					: "done";
 		tps.abort();
 		stopAll();
 		refreshGit();
@@ -1350,7 +1479,8 @@ export default function prism(pi: ExtensionAPI, timers: Timers = SYSTEM_TIMERS, 
 	pi.on("message_update", (event) => {
 		if (event.message.role !== "assistant" || !cfg.tps.enabled) return;
 		const e = event.assistantMessageEvent;
-		if (e.type === "text_delta" || e.type === "thinking_delta" || e.type === "toolcall_delta") tps.delta(e.delta.length, Date.now());
+		if (e.type === "text_delta" || e.type === "thinking_delta" || e.type === "toolcall_delta")
+			tps.delta(e.delta.length, Date.now());
 	});
 	pi.on("message_end", (event) => {
 		if (event.message.role !== "assistant") return;
@@ -1388,8 +1518,11 @@ export default function prism(pi: ExtensionAPI, timers: Timers = SYSTEM_TIMERS, 
 				return;
 			}
 			const s = tps.stats(Date.now());
-			const nowLine = s.mu > 0 ? `avg ${fmtTps(s.avg)} · μ ${fmtTps(s.mu)} · p95 ${fmtTps(s.p95)}` : "no samples yet";
-			await c.ui.custom<void>((_tui, theme, _keys, done) => new PrismCard(cfg, theme, nowLine, () => done()), { overlay: true });
+			const nowLine =
+				s.mu > 0 ? `avg ${fmtTps(s.avg)} · μ ${fmtTps(s.mu)} · p95 ${fmtTps(s.p95)}` : "no samples yet";
+			await c.ui.custom<void>((_tui, theme, _keys, done) => new PrismCard(cfg, theme, nowLine, () => done()), {
+				overlay: true,
+			});
 		},
 	});
 }

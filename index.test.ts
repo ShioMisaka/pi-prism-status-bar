@@ -1,19 +1,100 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { test, type TestContext } from "node:test";
+import { type TestContext, test } from "node:test";
 import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 import type { Component, TUI } from "@earendil-works/pi-tui";
-import { backgroundAnsi, colorToOklch, foregroundAnsi, rgbColor, stripTerminalSequences, visibleWidth, type Color } from "@earendil-works/pi-tui";
-import prism, { bar, cleanName, countUntracked, DEFAULTS, fit, fmtDuration, fmtTps, fmtTokens, gauge, GIT_POLL_MS, gitStatusText, gradient, ICONS, loadConfig, newRun, newToolState, paintTps, parseNumstat, plainBrush, PrismCard, PRISM_VERSION, rainbow, readGitStatus, renderRows, row1, row2, row3, safeFg, seg, sessionStats, sparkline, TIERS, tokenColor, tonal, toolSeg, tokEst, topThinkingLevel, Tps, tpsNum, tierAnsi, tierOf, type Config, type EntryLike, type GitRunner, type GitStatus, type ReasoningCapable, type Row, type RunState, type Seg, type SessStats, type ThinkingLevel, type Timers, type TpsView } from "./index.ts";
+import {
+	backgroundAnsi,
+	type Color,
+	colorToOklch,
+	foregroundAnsi,
+	rgbColor,
+	stripTerminalSequences,
+	visibleWidth,
+} from "@earendil-works/pi-tui";
+import prism, {
+	bar,
+	type Config,
+	cleanName,
+	countUntracked,
+	DEFAULTS,
+	type EntryLike,
+	fit,
+	fmtDuration,
+	fmtTokens,
+	fmtTps,
+	GIT_POLL_MS,
+	type GitRunner,
+	type GitStatus,
+	gauge,
+	gitStatusText,
+	gradient,
+	ICONS,
+	loadConfig,
+	newRun,
+	newToolState,
+	PRISM_VERSION,
+	PrismCard,
+	paintTps,
+	parseNumstat,
+	plainBrush,
+	type ReasoningCapable,
+	type Row,
+	type RunState,
+	rainbow,
+	readGitStatus,
+	renderRows,
+	row1,
+	row2,
+	row3,
+	type Seg,
+	type SessStats,
+	safeFg,
+	seg,
+	sessionStats,
+	sparkline,
+	type ThinkingLevel,
+	TIERS,
+	type Timers,
+	Tps,
+	type TpsView,
+	tierAnsi,
+	tierOf,
+	tokEst,
+	tokenColor,
+	tonal,
+	toolSeg,
+	topThinkingLevel,
+	tpsNum,
+} from "./index.ts";
 
 /** Each token's 256-colour index, and the colour pi's built-in dark theme gives it (what `colors` hands to blocks). */
 const TOKENS: Record<string, readonly [index: number, hex: string]> = {
-	text: [7, "#dee0e1"], muted: [8, "#9da5a9"], dim: [8, "#7e888e"], borderMuted: [8, "#768186"], accent: [13, "#a798d7"], success: [2, "#68b78d"],
-	warning: [3, "#cd9a22"], error: [1, "#ea7f81"], mdLink: [12, "#69add0"], bashMode: [6, "#5eb286"],
-	thinkingOff: [8, "#6c767b"], thinkingMinimal: [14, "#68808d"], thinkingLow: [14, "#5489a4"], thinkingMedium: [13, "#6185cc"], thinkingHigh: [13, "#9776e5"],
-	thinkingXhigh: [5, "#de54c1"], thinkingMax: [1, "#fe5462"], toolPendingBg: [17, "#34383a"],
+	text: [7, "#dee0e1"],
+	muted: [8, "#9da5a9"],
+	dim: [8, "#7e888e"],
+	borderMuted: [8, "#768186"],
+	accent: [13, "#a798d7"],
+	success: [2, "#68b78d"],
+	warning: [3, "#cd9a22"],
+	error: [1, "#ea7f81"],
+	mdLink: [12, "#69add0"],
+	bashMode: [6, "#5eb286"],
+	thinkingOff: [8, "#6c767b"],
+	thinkingMinimal: [14, "#68808d"],
+	thinkingLow: [14, "#5489a4"],
+	thinkingMedium: [13, "#6185cc"],
+	thinkingHigh: [13, "#9776e5"],
+	thinkingXhigh: [5, "#de54c1"],
+	thinkingMax: [1, "#fe5462"],
+	toolPendingBg: [17, "#34383a"],
 };
-const hexRgb = (hex: string): Color => rgbColor(Number.parseInt(hex.slice(1, 3), 16), Number.parseInt(hex.slice(3, 5), 16), Number.parseInt(hex.slice(5, 7), 16));
+const hexRgb = (hex: string): Color =>
+	rgbColor(
+		Number.parseInt(hex.slice(1, 3), 16),
+		Number.parseInt(hex.slice(3, 5), 16),
+		Number.parseInt(hex.slice(5, 7), 16),
+	);
 
 /**
  * Structural stand-in for pi's Theme, faithful where rendering depends on it: `fg()` closes with SGR 39
@@ -54,7 +135,8 @@ function mockTheme(ap: "dark" | "light" = "dark", mode: "truecolor" | "256color"
 		bold: (s: string) => `\x1b[1m${s}\x1b[22m`,
 		getColorMode: () => mode,
 		getFgAnsi: (tok: string) => code(tok),
-		getThinkingBorderColor: (lvl: string) => (s: string) => `${code(`thinking${lvl[0]!.toUpperCase()}${lvl.slice(1)}`)}${s}\x1b[39m`,
+		getThinkingBorderColor: (lvl: string) => (s: string) =>
+			`${code(`thinking${lvl[0]!.toUpperCase()}${lvl.slice(1)}`)}${s}\x1b[39m`,
 	} as unknown as Theme;
 }
 const T = mockTheme();
@@ -66,7 +148,15 @@ const rgb = (hex: string): string => {
 };
 
 // Nerd Font glyphs by name: oct-cpu, md-database, md-folder, dev-git_branch, md-tools, md-pulse, md-clock, md-sigma, pl triangle.
-const MODEL = "\u{F4BC}", CTX = "\u{F01BC}", DIR = "\u{F024B}", GIT = "\uE725", TOOLS = "\u{F1064}", RUN = "\u{F0430}", UP = "\u{F0954}", TOK = "\u{F04A0}", ARROW = "\uE0B0";
+const MODEL = "\u{F4BC}",
+	CTX = "\u{F01BC}",
+	DIR = "\u{F024B}",
+	GIT = "\uE725",
+	TOOLS = "\u{F1064}",
+	RUN = "\u{F0430}",
+	UP = "\u{F0954}",
+	TOK = "\u{F04A0}",
+	ARROW = "\uE0B0";
 
 test("version: PRISM_VERSION is the package version", () => {
 	const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")) as { version: string };
@@ -140,10 +230,15 @@ test("loadConfig: every setting is validated — an invalid value on any path wa
 		for (const p of parts.slice(0, -1)) at = at[p] = {} as Record<string, unknown>;
 		at[parts.at(-1)!] = "__invalid__";
 		const r = loadConfig(bad);
-		assert.ok(r.warnings.some((w) => w.startsWith(`piPrism.${path}`)), `${path} warns`);
+		assert.ok(
+			r.warnings.some((w) => w.startsWith(`piPrism.${path}`)),
+			`${path} warns`,
+		);
 		assert.deepEqual(r.cfg, DEFAULTS, `${path} falls back`);
 	}
-	assert.deepEqual(loadConfig({ style: "boxed" }).warnings, ['piPrism.style: expected "blocks" or "plain", got "boxed"; using "blocks"']);
+	assert.deepEqual(loadConfig({ style: "boxed" }).warnings, [
+		'piPrism.style: expected "blocks" or "plain", got "boxed"; using "blocks"',
+	]);
 });
 
 test("loadConfig: a non-object namespace → one warning and full defaults", () => {
@@ -195,11 +290,32 @@ test("tokenColor: a token's concrete colour, undefined when the theme lacks it",
 
 test("ICONS: every nerd glyph is one pinned Nerd Font v3 code point; both sets share keys", () => {
 	const ranges = /^[\uE0A0-\uE0D7\uE700-\uE810\uEA60-\uEC7F\uF000-\uF2E0\u{F0001}-\u{F1AF0}\u{F400}-\u{F533}]$/u;
-	for (const [use, g] of Object.entries(ICONS.nerd)) assert.ok(ranges.test(g), `${use}: U+${g.codePointAt(0)!.toString(16).toUpperCase()} is outside Nerd Font v3`);
+	for (const [use, g] of Object.entries(ICONS.nerd))
+		assert.ok(ranges.test(g), `${use}: U+${g.codePointAt(0)!.toString(16).toUpperCase()} is outside Nerd Font v3`);
 	assert.deepEqual(Object.keys(ICONS.nerd).sort(), Object.keys(ICONS.ascii).sort());
 	// oct-cpu · md-database · md-folder · dev-git_branch · md-tools · md-pulse · md-clock · md-sigma
-	assert.deepEqual(ICONS.nerd, { model: "\u{F4BC}", ctx: "\u{F01BC}", dir: "\u{F024B}", git: "\uE725", tools: "\u{F1064}", run: "\u{F0430}", up: "\u{F0954}", toolCount: "\u{F1064}", tok: "\u{F04A0}" });
-	assert.deepEqual(ICONS.ascii, { model: "", ctx: "ctx", dir: "", git: "git:", tools: "", run: "", up: "up", toolCount: "tools", tok: "tok" });
+	assert.deepEqual(ICONS.nerd, {
+		model: "\u{F4BC}",
+		ctx: "\u{F01BC}",
+		dir: "\u{F024B}",
+		git: "\uE725",
+		tools: "\u{F1064}",
+		run: "\u{F0430}",
+		up: "\u{F0954}",
+		toolCount: "\u{F1064}",
+		tok: "\u{F04A0}",
+	});
+	assert.deepEqual(ICONS.ascii, {
+		model: "",
+		ctx: "ctx",
+		dir: "",
+		git: "git:",
+		tools: "",
+		run: "",
+		up: "up",
+		toolCount: "tools",
+		tok: "tok",
+	});
 });
 
 test("cleanName: strips control and format characters (bidi overrides, zero-width) and nothing else", () => {
@@ -248,13 +364,18 @@ test("fit: widths ignore ANSI codes", () => {
 test("fit: zero-width segments never leave a stray separator", () => {
 	assert.equal(fit([seg("a", 2), seg("", 1), seg("b", 3)], 10, " "), "a b");
 	assert.equal(fit([seg("a", 2), seg("", 1)], 10, " "), "a");
-	assert.equal(fit([seg("a", 2), seg("", 1)], 10, " ", () => "]"), "a]");
+	assert.equal(
+		fit([seg("a", 2), seg("", 1)], 10, " ", () => "]"),
+		"a]",
+	);
 	// A fallback that shortens to nothing drops the segment instead of parking it.
 	assert.equal(fit([seg("abc", 1, { fallback: () => seg("", 9) }), seg("de", 5)], 2, ""), "de");
 });
 
 test("fit: a separator function sees both neighbours; the tail lands only when everything fits", () => {
-	const a = seg("aa", 3, { sticky: true }), b = seg("bb", 1), c = seg("cc", 2);
+	const a = seg("aa", 3, { sticky: true }),
+		b = seg("bb", 1),
+		c = seg("cc", 2);
 	const sep = (l: Seg, r: Seg): string => (l.pri < r.pri ? "|" : "/");
 	const tail = (last: Seg): string => `[${last.text}]`;
 	assert.equal(fit([a, b, c], 13, sep, tail), "aa/bb|cc[cc]");
@@ -272,10 +393,31 @@ test("renderRows: fits each row, drops empty lines, and closes every attribute a
 });
 
 test("tierOf: ten tiers with the spec's boundaries", () => {
-	const ids = [-1, 39.9, 40, 69.9, 70, 149.9, 150, 199.9, 200, 299.9, 300, 499.9, 500, 799.9, 800, 999.9, 1000, 1999.9, 2000, 99_999].map((v) => tierOf(v).id);
+	const ids = [
+		-1, 39.9, 40, 69.9, 70, 149.9, 150, 199.9, 200, 299.9, 300, 499.9, 500, 799.9, 800, 999.9, 1000, 1999.9, 2000,
+		99_999,
+	].map((v) => tierOf(v).id);
 	assert.deepEqual(ids, [
-		"slow", "slow", "moderate", "moderate", "smooth", "smooth", "brisk", "brisk", "fast", "fast",
-		"rapid", "rapid", "veryFast", "veryFast", "extreme", "extreme", "hyper", "hyper", "ultra", "ultra",
+		"slow",
+		"slow",
+		"moderate",
+		"moderate",
+		"smooth",
+		"smooth",
+		"brisk",
+		"brisk",
+		"fast",
+		"fast",
+		"rapid",
+		"rapid",
+		"veryFast",
+		"veryFast",
+		"extreme",
+		"extreme",
+		"hyper",
+		"hyper",
+		"ultra",
+		"ultra",
 	]);
 });
 
@@ -314,7 +456,10 @@ test("fmtTps / tpsNum", () => {
 
 test("gradient: endpoints are the exact stop colors and the middle is the blended stop", () => {
 	// dark stops #60a5fa → #a78bfa → #c084fc
-	assert.equal(gradient("abc", "dark"), "\x1b[38;2;96;165;250ma\x1b[38;2;167;139;250mb\x1b[38;2;192;132;252mc\x1b[39m");
+	assert.equal(
+		gradient("abc", "dark"),
+		"\x1b[38;2;96;165;250ma\x1b[38;2;167;139;250mb\x1b[38;2;192;132;252mc\x1b[39m",
+	);
 	assert.equal(gradient("", "dark"), "");
 });
 
@@ -448,7 +593,10 @@ test("Tps.reset clears everything", () => {
 	t.delta(400, 1000);
 	t.end(100, 2000);
 	t.reset();
-	assert.deepEqual([t.win.length, t.all.length, t.spark.length, t.peak, t.streaming, t.live(3000)], [0, 0, 0, 0, false, null]);
+	assert.deepEqual(
+		[t.win.length, t.all.length, t.spark.length, t.peak, t.streaming, t.live(3000)],
+		[0, 0, 0, 0, false, null],
+	);
 });
 
 function toolFixture() {
@@ -475,7 +623,10 @@ test("toolSeg: empty → undefined", () => {
 test("toolSeg: groups by (name, status) in first-seen order; running tools go last with elapsed", () => {
 	const t = toolFixture();
 	t.running.set("id1", { name: "read", startMs: 50_000 });
-	assert.equal(plainSeg(toolSeg(t, 4, ICONS.nerd, T, 53_000)), "󱁤  ✓ bash ×2 · ✓ web-search-prime_web_search_prime ×1 · ✗ bash ×1 · ◐ read 3.0s");
+	assert.equal(
+		plainSeg(toolSeg(t, 4, ICONS.nerd, T, 53_000)),
+		"󱁤  ✓ bash ×2 · ✓ web-search-prime_web_search_prime ×1 · ✗ bash ×1 · ◐ read 3.0s",
+	);
 });
 
 test("toolSeg: finished groups beyond the free slots fold into +N (their call count); running tools are never folded", () => {
@@ -493,9 +644,13 @@ test("toolSeg: finished groups beyond the free slots fold into +N (their call co
 
 test("toolSeg: a long run keeps the running tool visible past maxGroups distinct finished tools", () => {
 	const t = newToolState();
-	for (const name of ["bash", "read", "edit", "write", "grep", "find"]) t.done.set(`✓${name}`, { name, failed: false, n: 1 });
+	for (const name of ["bash", "read", "edit", "write", "grep", "find"])
+		t.done.set(`✓${name}`, { name, failed: false, n: 1 });
 	t.running.set("id9", { name: "bash", startMs: 3000 });
-	assert.equal(plainSeg(toolSeg(t, 4, ICONS.nerd, T, 4000)), "󱁤  ✓ bash ×1 · ✓ read ×1 · ✓ edit ×1 · ◐ bash 1.0s · +3");
+	assert.equal(
+		plainSeg(toolSeg(t, 4, ICONS.nerd, T, 4000)),
+		"󱁤  ✓ bash ×1 · ✓ read ×1 · ✓ edit ×1 · ◐ bash 1.0s · +3",
+	);
 });
 
 test("toolSeg: ascii icons", () => {
@@ -517,7 +672,10 @@ test("sessionStats: empty → zeros and nulls", () => {
 test("sessionStats: sums usage across entry kinds, counts toolResults, keeps the last assistant's cache hit", () => {
 	const now = Date.parse("2026-12-01T12:00:00Z");
 	const entries = [
-		{ type: "message", message: { role: "assistant", usage: { input: 100, output: 20, cacheRead: 300, cacheWrite: 0 } } },
+		{
+			type: "message",
+			message: { role: "assistant", usage: { input: 100, output: 20, cacheRead: 300, cacheWrite: 0 } },
+		},
 		{ type: "message", message: { role: "toolResult", usage: { input: 0, output: 5 } } },
 		{ type: "usage", usage: { input: 50 } },
 		{ type: "compaction", usage: { input: 10, cacheRead: 10 } },
@@ -553,21 +711,34 @@ test("topThinkingLevel: mirrors pi's getSupportedThinkingLevels", () => {
 	assert.equal(topThinkingLevel({ ...base, thinkingLevelMap: { xhigh: "x", max: "m" } }), "max");
 	assert.equal(topThinkingLevel({ ...base, thinkingLevelMap: { high: null } }), "medium");
 	assert.equal(topThinkingLevel({ ...base, thinkingLevelMap: { high: null, max: "m" } }), "max");
-	assert.equal(topThinkingLevel({ ...base, thinkingLevelMap: { minimal: null, low: null, medium: null, high: null } }), "off");
+	assert.equal(
+		topThinkingLevel({ ...base, thinkingLevelMap: { minimal: null, low: null, medium: null, high: null } }),
+		"off",
+	);
 });
 
 test("rainbow: each character takes the nearest of seven stops, so a short label shows distinct hues", () => {
 	// ( m a x ) sample stops 0, 2, 3, 5, 6 of #c084fc #f472b6 #fb923c #facc15 #4ade80 #22d3ee #60a5fa.
 	const hues = (ap: "dark" | "light", mode: "truecolor" | "256color" = "truecolor"): string[] =>
-		[...rainbow("(max)", mockTheme(ap, mode), plainBrush(mockTheme(ap, mode))).matchAll(/\x1b\[38;(?:2;(\d+;\d+;\d+)|5;(\d+))m/g)].map((m) => m[1] ?? `5;${m[2]}`);
+		[
+			...rainbow("(max)", mockTheme(ap, mode), plainBrush(mockTheme(ap, mode))).matchAll(
+				/\x1b\[38;(?:2;(\d+;\d+;\d+)|5;(\d+))m/g,
+			),
+		].map((m) => m[1] ?? `5;${m[2]}`);
 	assert.deepEqual(hues("dark"), ["192;132;252", "251;146;60", "250;204;21", "34;211;238", "96;165;250"]);
 	assert.deepEqual(hues("light"), ["124;58;237", "234;88;12", "202;138;4", "8;145;178", "37;99;235"]);
 	// Seven characters take all seven stops in order, and each closes its own colour.
 	const seven = rainbow("1234567", T, plainBrush(T));
-	assert.deepEqual([...seven.matchAll(/\x1b\[38;2;(\d+;\d+;\d+)m/g)].map((m) => m[1]), ["192;132;252", "244;114;182", "251;146;60", "250;204;21", "74;222;128", "34;211;238", "96;165;250"]);
+	assert.deepEqual(
+		[...seven.matchAll(/\x1b\[38;2;(\d+;\d+;\d+)m/g)].map((m) => m[1]),
+		["192;132;252", "244;114;182", "251;146;60", "250;204;21", "74;222;128", "34;211;238", "96;165;250"],
+	);
 	assert.equal(seven.split("\x1b[39m").length - 1, 7);
 	assert.equal(rainbow("", T, plainBrush(T)), "");
-	assert.equal(plain(rainbow("(max)", mockTheme("dark", "256color"), plainBrush(mockTheme("dark", "256color")))), "(max)");
+	assert.equal(
+		plain(rainbow("(max)", mockTheme("dark", "256color"), plainBrush(mockTheme("dark", "256color")))),
+		"(max)",
+	);
 	assert.equal(hues("dark", "256color").length, 5);
 });
 
@@ -585,7 +756,8 @@ const w3 = (...s: Seg[]) => s.reduce((a, x) => a + x.w, 0) + 3 * (s.length - 1);
 const PLAIN: Config = { ...DEFAULTS, style: "plain" };
 type Identity = Parameters<typeof row1>[0];
 const row1Row = (d: Identity = row1In, cfg: Config = PLAIN, theme: Theme = T): Row => row1(d, cfg, theme);
-const row1Segs = (d: Identity = row1In, cfg: Config = PLAIN, theme: Theme = T): readonly Seg[] => row1Row(d, cfg, theme).segs;
+const row1Segs = (d: Identity = row1In, cfg: Config = PLAIN, theme: Theme = T): readonly Seg[] =>
+	row1Row(d, cfg, theme).segs;
 const row1Text = (d: Identity = row1In, cfg: Config = PLAIN, theme: Theme = T): string => {
 	const r = row1Row(d, cfg, theme);
 	return plain(fit(r.segs, 999, r.sep, r.tail));
@@ -594,9 +766,18 @@ const row1Text = (d: Identity = row1In, cfg: Config = PLAIN, theme: Theme = T): 
 test("row1: full render, unknown context, home dir, detached HEAD, no thinking, ascii", () => {
 	const r = row1Segs();
 	assert.equal(row1Text(), `${MODEL}  GLM-5.4(high) ${CTX} █░░░░░░░░░ 13.8% ${DIR} .pi ${GIT} main`);
-	assert.equal(row1Text({ ...row1In, pct: null }), `${MODEL}  GLM-5.4(high) ${CTX} ────────── ? ${DIR} .pi ${GIT} main`);
-	assert.equal(row1Text({ ...row1In, pct: 91.2, cwd: "/home/me", branch: "detached" }), `${MODEL}  GLM-5.4(high) ${CTX} █████████░ 91.2% ${DIR} ~ ⚠ detached`);
-	assert.equal(row1Text({ ...row1In, thinking: undefined, branch: null }), `${MODEL}  GLM-5.4 ${CTX} █░░░░░░░░░ 13.8% ${DIR} .pi`);
+	assert.equal(
+		row1Text({ ...row1In, pct: null }),
+		`${MODEL}  GLM-5.4(high) ${CTX} ────────── ? ${DIR} .pi ${GIT} main`,
+	);
+	assert.equal(
+		row1Text({ ...row1In, pct: 91.2, cwd: "/home/me", branch: "detached" }),
+		`${MODEL}  GLM-5.4(high) ${CTX} █████████░ 91.2% ${DIR} ~ ⚠ detached`,
+	);
+	assert.equal(
+		row1Text({ ...row1In, thinking: undefined, branch: null }),
+		`${MODEL}  GLM-5.4 ${CTX} █░░░░░░░░░ 13.8% ${DIR} .pi`,
+	);
 	assert.equal(row1Text(row1In, { ...PLAIN, icons: "ascii" }), "GLM-5.4(high) ctx #--------- 13.8% .pi git: main");
 	// The branch carries its icon and nothing else: no leading-space hack.
 	assert.equal(plain(r[3]!.text), `${GIT} main`);
@@ -620,7 +801,8 @@ test("row1: the top thinking level is a bold rainbow", () => {
 });
 
 test("row1: each segment names the theme colour it is drawn in — the block's tint, except the identity block's fixed slate", () => {
-	const tints = (pct: number | null, branch = "main" as string | null) => row1Segs({ ...row1In, pct, branch }).map((s) => s.tint);
+	const tints = (pct: number | null, branch = "main" as string | null) =>
+		row1Segs({ ...row1In, pct, branch }).map((s) => s.tint);
 	assert.deepEqual(tints(13.8), ["text", "accent", "mdLink", "bashMode"]);
 	assert.deepEqual(tints(60), ["text", "warning", "mdLink", "bashMode"]);
 	assert.deepEqual(tints(95), ["text", "error", "mdLink", "bashMode"]);
@@ -633,7 +815,10 @@ test("row1: degrades branch → directory → 5-cell bar → percent only → mo
 	const mid = ctx.fallback!()!;
 	const min = mid.fallback!()!;
 	const at = (width: number) => plain(fit(r, width, " "));
-	assert.equal(at(w1(model, ctx, dir, branch)), `${MODEL}  GLM-5.4(high) ${CTX} █░░░░░░░░░ 13.8% ${DIR} .pi ${GIT} main`);
+	assert.equal(
+		at(w1(model, ctx, dir, branch)),
+		`${MODEL}  GLM-5.4(high) ${CTX} █░░░░░░░░░ 13.8% ${DIR} .pi ${GIT} main`,
+	);
 	assert.equal(at(w1(model, ctx, dir, branch) - 1), `${MODEL}  GLM-5.4(high) ${CTX} █░░░░░░░░░ 13.8% ${DIR} .pi`);
 	assert.equal(at(w1(model, ctx, dir) - 1), `${MODEL}  GLM-5.4(high) ${CTX} █░░░░░░░░░ 13.8%`);
 	assert.equal(at(w1(model, mid)), `${MODEL}  GLM-5.4(high) ${CTX} █░░░░ 14%`);
@@ -665,15 +850,28 @@ test("row1: the working-tree status follows the branch as `(+8 -8·?1)`; zero an
 	assert.equal(withStatus({ added: 0, deleted: 0, untracked: 0 }), row1Text());
 	assert.equal(withStatus(null), row1Text());
 	assert.equal(withStatus(undefined), row1Text());
-	assert.equal(row1Text({ ...row1In, cwd: "/home/me", branch: "detached", status: DIRTY }), `${MODEL}  GLM-5.4(high) ${CTX} █░░░░░░░░░ 13.8% ${DIR} ~ ⚠ detached (+8 -8·?1)`);
-	assert.equal(row1Text({ ...row1In, status: DIRTY }, { ...PLAIN, icons: "ascii" }), "GLM-5.4(high) ctx #--------- 13.8% .pi git: main (+8 -8·?1)");
+	assert.equal(
+		row1Text({ ...row1In, cwd: "/home/me", branch: "detached", status: DIRTY }),
+		`${MODEL}  GLM-5.4(high) ${CTX} █░░░░░░░░░ 13.8% ${DIR} ~ ⚠ detached (+8 -8·?1)`,
+	);
+	assert.equal(
+		row1Text({ ...row1In, status: DIRTY }, { ...PLAIN, icons: "ascii" }),
+		"GLM-5.4(high) ctx #--------- 13.8% .pi git: main (+8 -8·?1)",
+	);
 	// One segment: the branch and its status share a block, so the branch block still degrades as a whole.
-	assert.deepEqual(row1Segs({ ...row1In, status: DIRTY }).map((s) => s.tint), ["text", "accent", "mdLink", "bashMode"]);
+	assert.deepEqual(
+		row1Segs({ ...row1In, status: DIRTY }).map((s) => s.tint),
+		["text", "accent", "mdLink", "bashMode"],
+	);
 });
 
 test("row1: additions are success-green, deletions error-red, untracked warning-yellow, the punctuation dim", () => {
 	const text = row1Segs({ ...row1In, status: { added: 8, deleted: 8, untracked: 1 } })[3]!.text;
-	assert.ok(text.endsWith(`${paint("dim", " (")}${paint("success", "+8")}${paint("dim", " ")}${paint("error", "-8")}${paint("dim", "·")}${paint("warning", "?1")}${paint("dim", ")")}`));
+	assert.ok(
+		text.endsWith(
+			`${paint("dim", " (")}${paint("success", "+8")}${paint("dim", " ")}${paint("error", "-8")}${paint("dim", "·")}${paint("warning", "?1")}${paint("dim", ")")}`,
+		),
+	);
 	assert.equal(gitStatusText({ added: 0, deleted: 0, untracked: 0 }, plainBrush(T)), "");
 });
 
@@ -754,7 +952,10 @@ function coveredCells(line: string, note: string): Cell[] {
 	const cap = cells.at(-1)!;
 	assert.equal(cap.ch, ARROW, `${note}: the row closes with a separator`);
 	assert.equal(cap.bg, null, `${note}: the closing separator returns to the terminal`);
-	assert.ok(cells.slice(0, -1).every((c) => c.bg !== null), `${note}: every cell — text, icon, padding, separator — carries a background`);
+	assert.ok(
+		cells.slice(0, -1).every((c) => c.bg !== null),
+		`${note}: every cell — text, icon, padding, separator — carries a background`,
+	);
 	return cells;
 }
 
@@ -769,7 +970,10 @@ function blocksOf(cells: readonly Cell[]): { text: string; bg: string }[] {
 		}
 		if (cur.length) {
 			const text = cur.map((x) => x.ch).join("");
-			assert.ok(cur.every((x) => x.bg === cur[0]!.bg), `the block "${text}" is one flat colour`);
+			assert.ok(
+				cur.every((x) => x.bg === cur[0]!.bg),
+				`the block "${text}" is one flat colour`,
+			);
 			out.push({ text, bg: cur[0]!.bg! });
 		}
 		cur = [];
@@ -783,19 +987,40 @@ test("row1 blocks: text, icon and padding alike sit on the block's background; s
 	const line = fit(r.segs, 200, r.sep, r.tail);
 	const cells = coveredCells(line, "dark");
 	const blocks = blocksOf(cells);
-	assert.deepEqual(blocks.map((b) => b.text), [` ${MODEL}  GLM-5.4(high) `, ` ${CTX} █░░░░░░░░░ 13.8% `, ` ${DIR} .pi `, ` ${GIT} main `]);
+	assert.deepEqual(
+		blocks.map((b) => b.text),
+		[` ${MODEL}  GLM-5.4(high) `, ` ${CTX} █░░░░░░░░░ 13.8% `, ` ${DIR} .pi `, ` ${GIT} main `],
+	);
 	// Each block has its own colour, and the identity block is the one fixed colour — the slate #283447 — on which the icon and the name keep their theme colours.
 	assert.equal(new Set(blocks.map((b) => b.bg)).size, 4);
 	assert.equal(blocks[0]!.bg, "2;40;52;71");
-	assert.deepEqual(cells.slice(0, 2).map((c) => [c.ch, c.fg]), [[" ", null], [MODEL, "5;8"]]);
+	assert.deepEqual(
+		cells.slice(0, 2).map((c) => [c.ch, c.fg]),
+		[
+			[" ", null],
+			[MODEL, "5;8"],
+		],
+	);
 	// A separator is drawn in the colour of the block it leaves, on the one it enters; the last returns to the terminal.
 	const seps = cells.filter((c) => c.ch === ARROW);
-	assert.deepEqual(seps.map((c) => [c.fg, c.bg]), [[blocks[0]!.bg, blocks[1]!.bg], [blocks[1]!.bg, blocks[2]!.bg], [blocks[2]!.bg, blocks[3]!.bg], [blocks[3]!.bg, null]]);
+	assert.deepEqual(
+		seps.map((c) => [c.fg, c.bg]),
+		[
+			[blocks[0]!.bg, blocks[1]!.bg],
+			[blocks[1]!.bg, blocks[2]!.bg],
+			[blocks[2]!.bg, blocks[3]!.bg],
+			[blocks[3]!.bg, null],
+		],
+	);
 	// A cell of padding on each side of every block, plus the closing separator.
 	assert.equal(visibleWidth(line), w1(...row1Segs()) + 2 * 4 + 1);
 	assert.ok(!line.includes("\x1b[0m"), "no piece issues a full reset");
 	// The level colour, the rainbow and the unknown-context form are pieces like any other.
-	for (const d of [{ ...row1In, thinking: "max" as ThinkingLevel, top: true }, { ...row1In, pct: null }, { ...row1In, branch: "detached" }]) {
+	for (const d of [
+		{ ...row1In, thinking: "max" as ThinkingLevel, top: true },
+		{ ...row1In, pct: null },
+		{ ...row1In, branch: "detached" },
+	]) {
 		const v = row1Row(d, DEFAULTS, T);
 		assert.equal(blocksOf(coveredCells(fit(v.segs, 200, v.sep, v.tail), "variant")).length, 4);
 	}
@@ -803,14 +1028,17 @@ test("row1 blocks: text, icon and padding alike sit on the block's background; s
 
 test("row1 blocks: the identity block's slate follows the appearance and the colour mode; the tints still follow the theme", () => {
 	const modelBg = (ap: "dark" | "light", mode: "truecolor" | "256color"): string =>
-		blocksOf(coveredCells(renderRows([row1(row1In, DEFAULTS, mockTheme(ap, mode))], 200)[0]!, `${ap}/${mode}`))[0]!.bg;
-	const key = (r: number, g: number, b: number, mode: "truecolor" | "256color"): string => backgroundAnsi(rgbColor(r, g, b), mode).slice("\x1b[48;".length, -1);
+		blocksOf(coveredCells(renderRows([row1(row1In, DEFAULTS, mockTheme(ap, mode))], 200)[0]!, `${ap}/${mode}`))[0]!
+			.bg;
+	const key = (r: number, g: number, b: number, mode: "truecolor" | "256color"): string =>
+		backgroundAnsi(rgbColor(r, g, b), mode).slice("\x1b[48;".length, -1);
 	assert.equal(modelBg("dark", "truecolor"), key(0x28, 0x34, 0x47, "truecolor"));
 	assert.equal(modelBg("light", "truecolor"), key(0xd0, 0xd8, 0xe5, "truecolor"));
 	assert.equal(modelBg("dark", "256color"), key(0x28, 0x34, 0x47, "256color"));
 	// The slate is the same whatever the theme paints its surface; a tinted block is not.
 	const other = { ...T, colors: { ...T.colors, toolPendingBg: rgbColor(70, 30, 90) } } as Theme;
-	const bgs = (theme: Theme): string[] => blocksOf(coveredCells(renderRows([row1(row1In, DEFAULTS, theme)], 200)[0]!, "")).map((b) => b.bg);
+	const bgs = (theme: Theme): string[] =>
+		blocksOf(coveredCells(renderRows([row1(row1In, DEFAULTS, theme)], 200)[0]!, "")).map((b) => b.bg);
 	assert.deepEqual(bgs(other).slice(0, 1), bgs(T).slice(0, 1));
 	assert.notDeepEqual(bgs(other).slice(1), bgs(T).slice(1));
 });
@@ -832,13 +1060,25 @@ test("row1 blocks: a shortened segment keeps its block, and the row still sheds 
 	const at = (width: number) => fit(r.segs, width, r.sep, r.tail);
 	// Full row: 57 columns. The branch (60) goes first, then the directory (70), then the context bar shortens.
 	assert.equal(visibleWidth(at(57)), 57);
-	assert.equal(plain(at(57)), ` ${MODEL}  GLM-5.4(high) ${ARROW} ${CTX} █░░░░░░░░░ 13.8% ${ARROW} ${DIR} .pi ${ARROW} ${GIT} main ${ARROW}`);
-	assert.equal(plain(at(56)), ` ${MODEL}  GLM-5.4(high) ${ARROW} ${CTX} █░░░░░░░░░ 13.8% ${ARROW} ${DIR} .pi ${ARROW}`);
+	assert.equal(
+		plain(at(57)),
+		` ${MODEL}  GLM-5.4(high) ${ARROW} ${CTX} █░░░░░░░░░ 13.8% ${ARROW} ${DIR} .pi ${ARROW} ${GIT} main ${ARROW}`,
+	);
+	assert.equal(
+		plain(at(56)),
+		` ${MODEL}  GLM-5.4(high) ${ARROW} ${CTX} █░░░░░░░░░ 13.8% ${ARROW} ${DIR} .pi ${ARROW}`,
+	);
 	assert.equal(plain(at(47)), ` ${MODEL}  GLM-5.4(high) ${ARROW} ${CTX} █░░░░░░░░░ 13.8% ${ARROW}`);
 	assert.equal(plain(at(33)), ` ${MODEL}  GLM-5.4(high) ${ARROW} ${CTX} █░░░░ 14% ${ARROW}`);
 	assert.equal(plain(at(32)), ` ${MODEL}  GLM-5.4(high) ${ARROW} ${CTX} 14% ${ARROW}`);
 	// Whatever is left of the row is still solid blocks.
-	for (const [width, count] of [[57, 4], [56, 3], [47, 2], [33, 2], [32, 2]] as const) {
+	for (const [width, count] of [
+		[57, 4],
+		[56, 3],
+		[47, 2],
+		[33, 2],
+		[32, 2],
+	] as const) {
 		assert.equal(blocksOf(coveredCells(at(width), `${width} columns`)).length, count);
 	}
 	// Only the sticky model block is left: truncated, and never wider than asked.
@@ -854,7 +1094,11 @@ test("row1 blocks: the status sits on the branch block like the rest of it, coun
 	// Within the branch block only: the model's own `GLM-5.4` has a hyphen too.
 	assert.deepEqual(
 		cells.filter((c) => "+-?".includes(c.ch) && c.bg === blocks.at(-1)!.bg).map((c) => [c.ch, c.fg, c.bg]),
-		[["+", "5;2", blocks.at(-1)!.bg], ["-", "5;1", blocks.at(-1)!.bg], ["?", "5;3", blocks.at(-1)!.bg]],
+		[
+			["+", "5;2", blocks.at(-1)!.bg],
+			["-", "5;1", blocks.at(-1)!.bg],
+			["?", "5;3", blocks.at(-1)!.bg],
+		],
 	);
 	// A detached HEAD's warning block carries its status the same way.
 	const d = row1Row({ ...row1In, branch: "detached", status: { added: 1, deleted: 0, untracked: 0 } }, DEFAULTS, T);
@@ -873,11 +1117,19 @@ test("row1 blocks: themes without the surface colour and `ascii` icons render pl
 
 test("row2: wraps toolSeg; empty when no tools", () => {
 	assert.deepEqual(row2(newToolState(), DEFAULTS, T, 0), []);
-	assert.equal(plain(fit(row2(toolFixture(), DEFAULTS, T, 0), 999, " · ")), "󱁤  ✓ bash ×2 · ✓ web-search-prime_web_search_prime ×1 · ✗ bash ×1");
+	assert.equal(
+		plain(fit(row2(toolFixture(), DEFAULTS, T, 0), 999, " · ")),
+		"󱁤  ✓ bash ×2 · ✓ web-search-prime_web_search_prime ×1 · ✗ bash ×1",
+	);
 });
 
 const run3: RunState = { status: "done", startMs: 0, endMs: 204_000, turns: 13 };
-const sess3: SessStats = { startMs: 1_000_000 - 2 * 3_600_000 - 32 * 60_000, toolCalls: 84, tokens: 3_900_000, cacheHit: 98 };
+const sess3: SessStats = {
+	startMs: 1_000_000 - 2 * 3_600_000 - 32 * 60_000,
+	toolCalls: 84,
+	tokens: 3_900_000,
+	cacheHit: 98,
+};
 const tps3: TpsView = { streaming: false, live: null, spark: [40, 42, 45], avg: 96, mu: 94, p95: 115, peak: 96 };
 
 test("row3: full render and the spec's drop order", () => {
@@ -887,9 +1139,18 @@ test("row3: full render and the spec's drop order", () => {
 	const at = (width: number) => plain(fit(r, width, " · "));
 	const HEAD = `${RUN}  ✓ 3m 24s`;
 	const SPARK = "·········▁▄█";
-	assert.equal(at(w3(head, cache, turns, up, toolCount, tok, tps)), `${HEAD} · cache 98% · turns 13 · ${UP} 2h 32m · ${TOOLS} 84 · ${TOK} 3.9M · ${SPARK} 96 tps · μ 94 · p95 115`);
-	assert.equal(at(w3(head, cache, turns, up, toolCount, tps)), `${HEAD} · cache 98% · turns 13 · ${UP} 2h 32m · ${TOOLS} 84 · ${SPARK} 96 tps · μ 94 · p95 115`);
-	assert.equal(at(w3(head, cache, turns, up, tps)), `${HEAD} · cache 98% · turns 13 · ${UP} 2h 32m · ${SPARK} 96 tps · μ 94 · p95 115`);
+	assert.equal(
+		at(w3(head, cache, turns, up, toolCount, tok, tps)),
+		`${HEAD} · cache 98% · turns 13 · ${UP} 2h 32m · ${TOOLS} 84 · ${TOK} 3.9M · ${SPARK} 96 tps · μ 94 · p95 115`,
+	);
+	assert.equal(
+		at(w3(head, cache, turns, up, toolCount, tps)),
+		`${HEAD} · cache 98% · turns 13 · ${UP} 2h 32m · ${TOOLS} 84 · ${SPARK} 96 tps · μ 94 · p95 115`,
+	);
+	assert.equal(
+		at(w3(head, cache, turns, up, tps)),
+		`${HEAD} · cache 98% · turns 13 · ${UP} 2h 32m · ${SPARK} 96 tps · μ 94 · p95 115`,
+	);
 	assert.equal(at(w3(head, cache, turns, tps)), `${HEAD} · cache 98% · turns 13 · ${SPARK} 96 tps · μ 94 · p95 115`);
 	assert.equal(at(w3(head, cache, tps)), `${HEAD} · cache 98% · ${SPARK} 96 tps · μ 94 · p95 115`);
 	assert.equal(at(w3(head, cache, tpsMid)), `${HEAD} · cache 98% · 96 tps · μ 94 · p95 115`);
@@ -900,29 +1161,92 @@ test("row3: full render and the spec's drop order", () => {
 });
 
 test("row3: idle shows only the row icon; live tps shows spinner + gauge; tps null → no tps segment; ascii", () => {
-	assert.deepEqual(row3({ run: newRun(), cacheHit: null, sess: null, tps: null }, DEFAULTS, T, 0, 0).map((s) => plain(s.text)), [RUN]);
-	const live = row3({ run: { ...newRun(), status: "running", startMs: 0 }, cacheHit: null, sess: null, tps: { streaming: true, live: 20, spark: [], avg: 0, mu: 0, p95: 0, peak: 0 } }, DEFAULTS, T, 0, 3);
+	assert.deepEqual(
+		row3({ run: newRun(), cacheHit: null, sess: null, tps: null }, DEFAULTS, T, 0, 0).map((s) => plain(s.text)),
+		[RUN],
+	);
+	const live = row3(
+		{
+			run: { ...newRun(), status: "running", startMs: 0 },
+			cacheHit: null,
+			sess: null,
+			tps: { streaming: true, live: 20, spark: [], avg: 0, mu: 0, p95: 0, peak: 0 },
+		},
+		DEFAULTS,
+		T,
+		0,
+		3,
+	);
 	assert.equal(plain(live[1]!.text), "⠸ ▕█████▌·····▏ 20 tps");
 	assert.equal(plain(live[1]!.fallback!()!.text), "⠸ 20 tps");
-	const noSamples = row3({ run: newRun(), cacheHit: null, sess: null, tps: { streaming: false, live: null, spark: [], avg: 0, mu: 0, p95: 0, peak: 0 } }, DEFAULTS, T, 0, 0);
+	const noSamples = row3(
+		{
+			run: newRun(),
+			cacheHit: null,
+			sess: null,
+			tps: { streaming: false, live: null, spark: [], avg: 0, mu: 0, p95: 0, peak: 0 },
+		},
+		DEFAULTS,
+		T,
+		0,
+		0,
+	);
 	assert.equal(noSamples.length, 1);
-	const ascii = row3({ run: { ...run3, turns: 1 }, cacheHit: 98, sess: { ...sess3, startMs: 0 }, tps: null }, { ...DEFAULTS, icons: "ascii" }, T, 0, 0);
+	const ascii = row3(
+		{ run: { ...run3, turns: 1 }, cacheHit: 98, sess: { ...sess3, startMs: 0 }, tps: null },
+		{ ...DEFAULTS, icons: "ascii" },
+		T,
+		0,
+		0,
+	);
 	assert.equal(plain(fit(ascii, 999, " · ")), "✓ 3m 24s · cache 98% · turns 1 · up 0.0s · tools 84 · tok 3.9M");
 });
 
 test("row3: TTFT shows the spinner over an empty gauge with `--`; a drained 60 s window drops the avg number; cancelled → ✗", () => {
-	const ttft = row3({ run: { ...newRun(), status: "running" }, cacheHit: null, sess: null, tps: { streaming: true, live: null, spark: [], avg: 0, mu: 0, p95: 0, peak: 0 } }, DEFAULTS, T, 0, 3);
+	const ttft = row3(
+		{
+			run: { ...newRun(), status: "running" },
+			cacheHit: null,
+			sess: null,
+			tps: { streaming: true, live: null, spark: [], avg: 0, mu: 0, p95: 0, peak: 0 },
+		},
+		DEFAULTS,
+		T,
+		0,
+		3,
+	);
 	assert.equal(plain(ttft[1]!.text), "⠸ ▕···········▏ -- tps");
 	assert.equal(plain(ttft[1]!.fallback!()!.text), "⠸ -- tps");
-	const drained = row3({ run: newRun(), cacheHit: null, sess: null, tps: { streaming: false, live: null, spark: [40, 42], avg: 0, mu: 94, p95: 115, peak: 96 } }, DEFAULTS, T, 0, 0);
+	const drained = row3(
+		{
+			run: newRun(),
+			cacheHit: null,
+			sess: null,
+			tps: { streaming: false, live: null, spark: [40, 42], avg: 0, mu: 94, p95: 115, peak: 96 },
+		},
+		DEFAULTS,
+		T,
+		0,
+		0,
+	);
 	assert.equal(plain(drained[1]!.text), "··········▁█ μ 94 · p95 115");
 	assert.equal(plain(drained[1]!.fallback!()!.text), "μ 94 · p95 115");
 	assert.equal(drained[1]!.fallback!()!.fallback, undefined);
-	assert.deepEqual(row3({ run: { ...newRun(), status: "cancelled", endMs: 1500 }, cacheHit: null, sess: null, tps: null }, DEFAULTS, T, 0, 0).map((s) => plain(s.text)), [`${RUN}  ✗ 1.5s`]);
+	assert.deepEqual(
+		row3(
+			{ run: { ...newRun(), status: "cancelled", endMs: 1500 }, cacheHit: null, sess: null, tps: null },
+			DEFAULTS,
+			T,
+			0,
+			0,
+		).map((s) => plain(s.text)),
+		[`${RUN}  ✗ 1.5s`],
+	);
 });
 
 test("row3: cache hit colors follow the good/ok thresholds, applied to the rounded value shown", () => {
-	const seg = (cacheHit: number) => row3({ run: newRun(), cacheHit, sess: null, tps: null }, DEFAULTS, T, 0, 0)[1]!.text;
+	const seg = (cacheHit: number) =>
+		row3({ run: newRun(), cacheHit, sess: null, tps: null }, DEFAULTS, T, 0, 0)[1]!.text;
 	assert.ok(seg(80).includes(paint("success", "80%")));
 	assert.ok(seg(79.9).includes(paint("success", "80%")));
 	assert.ok(seg(79.4).includes(paint("warning", "79%")));
@@ -959,7 +1283,12 @@ test("PrismCard: fixed-width framed card with config summary, ten tier rows, sta
 });
 
 test("PrismCard: a value longer than the frame is truncated with an ellipsis instead of breaking the border", () => {
-	const card = new PrismCard({ ...DEFAULTS, context: { ...DEFAULTS.context, barWidth: 20 } }, T, "x".repeat(80), () => {});
+	const card = new PrismCard(
+		{ ...DEFAULTS, context: { ...DEFAULTS.context, barWidth: 20 } },
+		T,
+		"x".repeat(80),
+		() => {},
+	);
 	const lines = card.render(80);
 	assert.ok(lines.every((l) => visibleWidth(l) === card.width));
 	assert.ok(plain(lines[20]!).includes("…"));
@@ -968,22 +1297,41 @@ test("PrismCard: a value longer than the frame is truncated with an ellipsis ins
 /** pi's real `Theme`, by path: the package's `exports` map does not expose its internals. */
 async function realTheme(name: "dark" | "light", mode: "truecolor" | "256color" = "truecolor"): Promise<Theme> {
 	const dir = new URL("./node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/", import.meta.url);
-	const { loadThemeFromPath } = (await import(new URL("theme.js", dir).href)) as { loadThemeFromPath(path: string, mode?: "truecolor" | "256color"): Theme };
+	const { loadThemeFromPath } = (await import(new URL("theme.js", dir).href)) as {
+		loadThemeFromPath(path: string, mode?: "truecolor" | "256color"): Theme;
+	};
 	return loadThemeFromPath(decodeURI(new URL(`${name}.json`, dir).pathname), mode);
 }
 
 test("integration: under pi's real themes every cell of row 1's blocks carries its background, and the row fits and closes cleanly", async () => {
-	for (const [name, mode] of [["dark", "truecolor"], ["light", "truecolor"], ["dark", "256color"]] as const) {
+	for (const [name, mode] of [
+		["dark", "truecolor"],
+		["light", "truecolor"],
+		["dark", "256color"],
+	] as const) {
 		const theme = await realTheme(name, mode);
 		const note = `${name}/${mode}`;
-		const key = (hex: number): string => backgroundAnsi(rgbColor((hex >> 16) & 0xff, (hex >> 8) & 0xff, hex & 0xff), mode).slice("\x1b[48;".length, -1);
+		const key = (hex: number): string =>
+			backgroundAnsi(rgbColor((hex >> 16) & 0xff, (hex >> 8) & 0xff, hex & 0xff), mode).slice("\x1b[48;".length, -1);
 		for (const d of [{ ...row1In, thinking: "max" as ThinkingLevel, top: true }, row1In, { ...row1In, pct: null }]) {
 			const line = renderRows([row1(d, DEFAULTS, theme)], 160)[0]!;
 			const ctx = d.pct === null ? "────────── ?" : "█░░░░░░░░░ 13.8%";
 			const blocks = blocksOf(coveredCells(line, note));
-			assert.deepEqual(blocks.map((b) => b.text), [` ${MODEL}  GLM-5.4(${d.thinking}) `, ` ${CTX} ${ctx} `, ` ${DIR} .pi `, ` ${GIT} main `], note);
-			assert.equal(blocks[0]!.bg, key(name === "dark" ? 0x283447 : 0xd0d8e5), `${note}: the identity block is the fixed slate`);
-			assert.equal(visibleWidth(line), w1(...row1Segs(d, PLAIN, theme)) + 2 * 4 + 1, `${note}: text + padding + separators`);
+			assert.deepEqual(
+				blocks.map((b) => b.text),
+				[` ${MODEL}  GLM-5.4(${d.thinking}) `, ` ${CTX} ${ctx} `, ` ${DIR} .pi `, ` ${GIT} main `],
+				note,
+			);
+			assert.equal(
+				blocks[0]!.bg,
+				key(name === "dark" ? 0x283447 : 0xd0d8e5),
+				`${note}: the identity block is the fixed slate`,
+			);
+			assert.equal(
+				visibleWidth(line),
+				w1(...row1Segs(d, PLAIN, theme)) + 2 * 4 + 1,
+				`${note}: text + padding + separators`,
+			);
 			assert.ok(line.endsWith(`${ARROW}\x1b[39m\x1b[0m`), `${note}: closed by a separator, then everything reset`);
 			assert.equal(line.indexOf("\x1b[0m"), line.length - 4, `${note}: no full reset inside the row`);
 		}
@@ -1009,7 +1357,11 @@ function harness(settings: () => unknown = () => ({}), options: { branch?: strin
 	const session = { id: "s1", leaf: null as string | null, entries: [] as EntryLike[] };
 	type Footer = { render(width: number): string[]; dispose(): void };
 	let footer: Footer | undefined;
-	const tui = { requestRender: () => { renders.n++; } } as unknown as TUI;
+	const tui = {
+		requestRender: () => {
+			renders.n++;
+		},
+	} as unknown as TUI;
 	let branch: string | null = options.branch ?? null;
 	const branchCbs = new Set<() => void>();
 	const gitCalls: [string[], string][] = [];
@@ -1033,19 +1385,36 @@ function harness(settings: () => unknown = () => ({}), options: { branch?: strin
 		cwd: "/home/me/.pi",
 		model: undefined as (ReasoningCapable & { id?: string; name?: string }) | undefined,
 		thinkingLevel: undefined as ThinkingLevel | undefined,
-		getContextUsage: (): { tokens: number; contextWindow: number; percent: number | null } => ({ tokens: 0, contextWindow: 0, percent: 10 }),
-		sessionManager: { getSessionId: () => session.id, getLeafId: () => session.leaf, getEntries: () => session.entries, getHeader: () => undefined },
-		ui: {
-		setFooter: (f: ((tui: TUI, theme: Theme, data: { getGitBranch(): string | null; onBranchChange(cb: () => void): () => void }) => Footer) | undefined) => {
-			footer?.dispose();
-			footer = f?.(tui, T, {
-				getGitBranch: () => branch,
-				onBranchChange: (cb: () => void) => {
-					branchCbs.add(cb);
-					return () => branchCbs.delete(cb);
-				},
-			});
+		getContextUsage: (): { tokens: number; contextWindow: number; percent: number | null } => ({
+			tokens: 0,
+			contextWindow: 0,
+			percent: 10,
+		}),
+		sessionManager: {
+			getSessionId: () => session.id,
+			getLeafId: () => session.leaf,
+			getEntries: () => session.entries,
+			getHeader: () => undefined,
 		},
+		ui: {
+			setFooter: (
+				f:
+					| ((
+							tui: TUI,
+							theme: Theme,
+							data: { getGitBranch(): string | null; onBranchChange(cb: () => void): () => void },
+					  ) => Footer)
+					| undefined,
+			) => {
+				footer?.dispose();
+				footer = f?.(tui, T, {
+					getGitBranch: () => branch,
+					onBranchChange: (cb: () => void) => {
+						branchCbs.add(cb);
+						return () => branchCbs.delete(cb);
+					},
+				});
+			},
 			notify: (message: string, level: string) => {
 				toasts.push([message, level]);
 			},
@@ -1115,18 +1484,34 @@ test("wiring: under blocks every row starts one cell in — row 1 on its block's
 	assert.equal(rows.length, 3);
 	// The three icons share a column: row 1's first cell carries the block's background, the others are bare.
 	assert.deepEqual(
-		rows.map((r) => cellsOf(r).slice(0, 2).map((c) => [c.ch, c.bg])),
+		rows.map((r) =>
+			cellsOf(r)
+				.slice(0, 2)
+				.map((c) => [c.ch, c.bg]),
+		),
 		[
-			[[" ", "2;40;52;71"], [MODEL, "2;40;52;71"]],
-			[[" ", null], [TOOLS, null]],
-			[[" ", null], [RUN, null]],
+			[
+				[" ", "2;40;52;71"],
+				[MODEL, "2;40;52;71"],
+			],
+			[
+				[" ", null],
+				[TOOLS, null],
+			],
+			[
+				[" ", null],
+				[RUN, null],
+			],
 		],
 	);
 	const p = harness(() => ({ piPrism: { style: "plain" } }));
 	p.fire("session_start");
 	p.fire("agent_start");
 	p.fire("tool_execution_start", { toolCallId: "t1", toolName: "bash" });
-	assert.deepEqual(p.rows().map((r) => [...plain(r)][0]), [MODEL, TOOLS, RUN]);
+	assert.deepEqual(
+		p.rows().map((r) => [...plain(r)][0]),
+		[MODEL, TOOLS, RUN],
+	);
 });
 
 test("wiring: session_start loads settings, reports their warnings once and installs the footer (tui and enabled only)", () => {
@@ -1195,7 +1580,10 @@ test("wiring: a run drives rows, timers and status end to end", (t: TestContext)
 	h.fire("session_start");
 	h.fire("agent_start");
 	// The footer's own 5 s poll sits under the run's timers.
-	assert.deepEqual([...h.intervals.values()].map((i) => i.ms), [GIT_POLL_MS, 1000]);
+	assert.deepEqual(
+		[...h.intervals.values()].map((i) => i.ms),
+		[GIT_POLL_MS, 1000],
+	);
 	t.mock.timers.tick(3000);
 	h.fire("turn_start");
 	h.fire("turn_start");
@@ -1204,9 +1592,15 @@ test("wiring: a run drives rows, timers and status end to end", (t: TestContext)
 	assert.equal(rowWith(h.rows(), /turns/), `${LEAD}${RUN}  ◐ 3.0s · turns 2`);
 	// Streaming: a 200 ms spinner timer joins the 1 s one and asks for repaints.
 	h.fire("message_start", { message: { role: "assistant" } });
-	assert.deepEqual([...h.intervals.values()].map((i) => i.ms), [GIT_POLL_MS, 1000, 200]);
+	assert.deepEqual(
+		[...h.intervals.values()].map((i) => i.ms),
+		[GIT_POLL_MS, 1000, 200],
+	);
 	t.mock.timers.tick(1000);
-	h.fire("message_update", { message: { role: "assistant" }, assistantMessageEvent: { type: "text_delta", delta: "x".repeat(400) } });
+	h.fire("message_update", {
+		message: { role: "assistant" },
+		assistantMessageEvent: { type: "text_delta", delta: "x".repeat(400) },
+	});
 	t.mock.timers.tick(1000);
 	const before = h.renders.n;
 	h.tick(200);
@@ -1215,7 +1609,10 @@ test("wiring: a run drives rows, timers and status end to end", (t: TestContext)
 	// Message end records the sample (400 chars ≈ 100 tokens in 2 s) and stops the spinner timer.
 	t.mock.timers.tick(1000);
 	h.fire("message_end", { message: { role: "assistant", usage: { output: 100 } } });
-	assert.deepEqual([...h.intervals.values()].map((i) => i.ms), [GIT_POLL_MS, 1000]);
+	assert.deepEqual(
+		[...h.intervals.values()].map((i) => i.ms),
+		[GIT_POLL_MS, 1000],
+	);
 	const spark = "···········▄"; // one sample: padded to the sparkline width
 	assert.equal(rowWith(h.rows(), /μ/), `${LEAD}${RUN}  ◐ 6.0s · turns 2 · ${spark} 50 tps · μ 50 · p95 50`);
 	t.mock.timers.tick(2000);
@@ -1223,12 +1620,21 @@ test("wiring: a run drives rows, timers and status end to end", (t: TestContext)
 	assert.equal(rowWith(h.rows(), /bash/), `${LEAD}${TOOLS}  ✓ bash ×1`);
 	h.fire("agent_end", { messages: [{ role: "assistant", stopReason: "stop" }] });
 	assert.equal(h.intervals.size, 1, "the run's timers are gone; the footer's poll stays");
-	assert.equal(rowWith(h.rows(), new RegExp(`^${LEAD}${RUN}`)), `${LEAD}${RUN}  ✓ 8.0s · turns 2 · ${spark} 50 tps · μ 50 · p95 50`);
+	assert.equal(
+		rowWith(h.rows(), new RegExp(`^${LEAD}${RUN}`)),
+		`${LEAD}${RUN}  ✓ 8.0s · turns 2 · ${spark} 50 tps · μ 50 · p95 50`,
+	);
 	// The next run starts clean (tools and turns reset; session-wide tps statistics stay); an aborted one ends as ✗.
 	h.fire("agent_start");
-	assert.equal(h.rows().some((r) => plain(r).includes("bash")), false);
+	assert.equal(
+		h.rows().some((r) => plain(r).includes("bash")),
+		false,
+	);
 	h.fire("agent_end", { messages: [{ role: "assistant", stopReason: "aborted" }] });
-	assert.equal(rowWith(h.rows(), new RegExp(`^${LEAD}${RUN}`)), `${LEAD}${RUN}  ✗ 0.0s · ${spark} 50 tps · μ 50 · p95 50`);
+	assert.equal(
+		rowWith(h.rows(), new RegExp(`^${LEAD}${RUN}`)),
+		`${LEAD}${RUN}  ✗ 0.0s · ${spark} 50 tps · μ 50 · p95 50`,
+	);
 });
 
 test("wiring: timers resume after a mid-run /prism off then on", async () => {
@@ -1240,7 +1646,10 @@ test("wiring: timers resume after a mid-run /prism off then on", async () => {
 	assert.equal(h.intervals.size, 0);
 	assert.equal(h.footer(), undefined);
 	await h.prism()("on", h.ctx);
-	assert.deepEqual([...h.intervals.values()].map((i) => i.ms), [GIT_POLL_MS, 1000, 200]);
+	assert.deepEqual(
+		[...h.intervals.values()].map((i) => i.ms),
+		[GIT_POLL_MS, 1000, 200],
+	);
 	assert.ok(h.footer());
 });
 
@@ -1273,10 +1682,19 @@ test("wiring: tps disabled → no spinner timer and no tps segment, while the re
 	h.fire("agent_start");
 	h.fire("message_start", { message: { role: "assistant" } });
 	t.mock.timers.tick(5000);
-	h.fire("message_update", { message: { role: "assistant" }, assistantMessageEvent: { type: "text_delta", delta: "x".repeat(400) } });
+	h.fire("message_update", {
+		message: { role: "assistant" },
+		assistantMessageEvent: { type: "text_delta", delta: "x".repeat(400) },
+	});
 	h.fire("message_end", { message: { role: "assistant", usage: { output: 100 } } });
-	assert.deepEqual([...h.intervals.values()].map((i) => i.ms), [GIT_POLL_MS, 1000]);
-	assert.deepEqual(h.rows().map(plain), [` ${MODEL}  no-model ${ARROW} ${CTX} █░░░░░░░░░ 10.0% ${ARROW} ${DIR} .pi ${ARROW}`, `${LEAD}${RUN}  ◐ 5.0s`]);
+	assert.deepEqual(
+		[...h.intervals.values()].map((i) => i.ms),
+		[GIT_POLL_MS, 1000],
+	);
+	assert.deepEqual(h.rows().map(plain), [
+		` ${MODEL}  no-model ${ARROW} ${CTX} █░░░░░░░░░ 10.0% ${ARROW} ${DIR} .pi ${ARROW}`,
+		`${LEAD}${RUN}  ◐ 5.0s`,
+	]);
 });
 
 test("wiring: the working-tree status is read in the background once the footer is up, and again after tools, run ends, branch changes and the poll", async () => {
@@ -1284,10 +1702,13 @@ test("wiring: the working-tree status is read in the background once the footer 
 	h.reply(async (args) => (args[0] === "diff" ? "3\t1\ta.txt\n" : "b.txt\nsub/\n"));
 	h.fire("session_start");
 	const reads = () => h.gitCalls.filter(([a]) => a[0] === "ls-files").length;
-	assert.deepEqual(h.gitCalls.map(([args, cwd]) => [args.join(" "), cwd]), [
-		["diff --numstat HEAD", "/home/me/.pi"],
-		["ls-files --others --exclude-standard --directory -- :/", "/home/me/.pi"],
-	]);
+	assert.deepEqual(
+		h.gitCalls.map(([args, cwd]) => [args.join(" "), cwd]),
+		[
+			["diff --numstat HEAD", "/home/me/.pi"],
+			["ls-files --others --exclude-standard --directory -- :/", "/home/me/.pi"],
+		],
+	);
 	// The read never blocks a render: until it lands the row shows the bare branch, then repaints once.
 	assert.ok(plain(h.rows()[0]!).endsWith(`${GIT} main ${ARROW}`));
 	const before = h.renders.n;
@@ -1379,13 +1800,19 @@ test("readGitStatus: lines from `git diff --numstat HEAD` — the empty tree sta
 	outputs.set("diff --numstat HEAD", "12\t3\ta.txt\n-\t-\tbin.dat\n0\t7\tb/c.txt\n");
 	outputs.set(LS, "b.txt\nsub/\n");
 	assert.deepEqual(await readGitStatus(run, "/repo/sub"), { added: 12, deleted: 10, untracked: 2 });
-	assert.deepEqual(calls, [[["diff", "--numstat", "HEAD"], "/repo/sub"], [["ls-files", "--others", "--exclude-standard", "--directory", "--", ":/"], "/repo/sub"]]);
+	assert.deepEqual(calls, [
+		[["diff", "--numstat", "HEAD"], "/repo/sub"],
+		[["ls-files", "--others", "--exclude-standard", "--directory", "--", ":/"], "/repo/sub"],
+	]);
 	// Unborn HEAD: HEAD cannot be diffed, so the empty tree stands in; still one `ls-files` read.
 	calls.length = 0;
 	outputs.set("diff --numstat HEAD", null);
 	outputs.set("diff --numstat 4b825dc642cb6eb9a060e54bf8d69288fbee4904", "3\t0\tf.txt\n");
 	assert.deepEqual(await readGitStatus(run, "/repo"), { added: 3, deleted: 0, untracked: 2 });
-	assert.deepEqual(calls.map(([a]) => a.join(" ")), ["diff --numstat HEAD", LS, "diff --numstat 4b825dc642cb6eb9a060e54bf8d69288fbee4904"]);
+	assert.deepEqual(
+		calls.map(([a]) => a.join(" ")),
+		["diff --numstat HEAD", LS, "diff --numstat 4b825dc642cb6eb9a060e54bf8d69288fbee4904"],
+	);
 	// Nothing readable (not a repository): the line counts are unknown rather than zero; nothing untracked.
 	outputs.clear();
 	assert.deepEqual(await readGitStatus(run, "/tmp"), { added: null, deleted: null, untracked: 0 });
