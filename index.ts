@@ -146,7 +146,7 @@ export function bar(frac: number, width: number, icons: "nerd" | "ascii"): strin
 	return on.repeat(filled) + off.repeat(width - filled);
 }
 
-/** `theme.fg()` throws on tokens a custom theme lacks; fall back to `muted`. Canonical tokens (`text`, `success`, …) are schema-required, so this matters for the extended set (`mdLink`, `bashMode`, thinking levels). */
+/** `theme.fg()` throws on tokens a custom theme lacks; fall back to `muted`. All tokens used here are schema-required on pi 1.7, so this is cross-version insurance for custom themes. */
 export function safeFg(theme: Theme, token: ThemeColor, text: string): string {
 	try {
 		return theme.fg(token, text);
@@ -575,16 +575,15 @@ export interface TpsView {
 	peak: number;
 }
 
-/** `󰆼 █░░░░░░░░░ 13.8%` → `󰆼 ██░░░ 14%` → `󰆼 14%`. */
+/** `󰆼 █░░░░░░░░░ 13.8%` → `󰆼 ██░░░ 14%` → `󰆼 14%`; icon, bar and percent share the threshold color (dim when unknown). */
 function ctxSeg(pct: number | null, cfg: Config, theme: Theme): Seg {
 	const icon = ICONS[cfg.icons].ctx;
-	const prefix = icon ? `${safeFg(theme, "muted", icon)} ` : "";
-	if (pct === null) return seg(`${prefix}${theme.fg("dim", `${"─".repeat(cfg.context.barWidth)} ?`)}`, 90);
+	if (pct === null) return seg(`${icon ? `${safeFg(theme, "dim", icon)} ` : ""}${theme.fg("dim", `${"─".repeat(cfg.context.barWidth)} ?`)}`, 90);
 	const token: ThemeColor = pct >= cfg.context.danger ? "error" : pct >= cfg.context.warn ? "warning" : "accent";
-	const colored = prefix + safeFg(theme, token, "");
-	const min = seg(`${colored}${safeFg(theme, token, `${Math.round(pct)}%`)}`, 30);
-	const mid = seg(`${colored}${safeFg(theme, token, bar(pct / 100, 5, cfg.icons))} ${safeFg(theme, token, `${Math.round(pct)}%`)}`, 50, { fallback: () => min });
-	return seg(`${colored}${safeFg(theme, token, bar(pct / 100, cfg.context.barWidth, cfg.icons))} ${safeFg(theme, token, `${pct.toFixed(1)}%`)}`, 90, { fallback: () => mid });
+	const prefix = icon ? `${safeFg(theme, token, icon)} ` : "";
+	const min = seg(`${prefix}${safeFg(theme, token, `${Math.round(pct)}%`)}`, 30);
+	const mid = seg(`${prefix}${safeFg(theme, token, bar(pct / 100, 5, cfg.icons))} ${safeFg(theme, token, `${Math.round(pct)}%`)}`, 50, { fallback: () => min });
+	return seg(`${prefix}${safeFg(theme, token, bar(pct / 100, cfg.context.barWidth, cfg.icons))} ${safeFg(theme, token, `${pct.toFixed(1)}%`)}`, 90, { fallback: () => mid });
 }
 
 /** Identity: model (+thinking level), context bar, directory, git branch. */
@@ -669,7 +668,8 @@ export function row3(
 
 // ── /prism overlay ───────────────────────────────────────────────────────
 
-const TIER_SAMPLES = [20, 40, 70, 150, 200, 300, 500, 800, 1000, 2500] as const;
+/** Sample speed shown per tier in the `/prism` card: the tier's lower bound (Slow uses 20 because `fmtTps(0)` would read `0.0`). */
+const TIER_SAMPLES = [20, 40, 70, 150, 200, 300, 500, 800, 1000, 2000] as const;
 
 /** Read-only info card shown through `ctx.ui.custom(…, { overlay: true })`; any key closes it. */
 export class PrismCard implements Component, Focusable {

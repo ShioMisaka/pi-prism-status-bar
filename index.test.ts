@@ -520,11 +520,21 @@ test("row3: TTFT shows the spinner over an empty gauge with `--`; a drained 60 s
 	assert.deepEqual(row3({ run: { ...newRun(), status: "cancelled", endMs: 1500 }, cacheHit: null, sess: null, tps: null }, DEFAULTS, T, 0, 0).map((s) => plain(s.text)), ["󰐰  ✗ 1.5s"]);
 });
 
-test("row1: thresholds are inclusive at warn and danger", () => {
+test("row1: thresholds are inclusive at warn and danger; the icon shares the bar's color (dim when unknown)", () => {
 	assert.ok(row1({ ...row1In, pct: 50 }, DEFAULTS, T)[1]!.text.includes("\x1b[38;5;3m"));
 	assert.ok(row1({ ...row1In, pct: 49.9 }, DEFAULTS, T)[1]!.text.includes("\x1b[38;5;13m"));
-	assert.ok(row1({ ...row1In, pct: 80 }, DEFAULTS, T)[1]!.text.includes("\x1b[38;5;1m"));
+	assert.ok(row1({ ...row1In, pct: 80 }, DEFAULTS, T)[1]!.text.startsWith("\x1b[38;5;1m󰆼\x1b[0m "));
 	assert.ok(row1({ ...row1In, pct: 79.9 }, DEFAULTS, T)[1]!.text.includes("\x1b[38;5;3m"));
+	assert.ok(row1({ ...row1In, pct: null }, DEFAULTS, T)[1]!.text.startsWith("\x1b[38;5;8m󰆼\x1b[0m "));
+});
+
+test("row3: cache hit colors follow the good/ok thresholds, applied to the rounded value shown", () => {
+	const seg = (cacheHit: number) => row3({ run: newRun(), cacheHit, sess: null, tps: null }, DEFAULTS, T, 0, 0)[1]!.text;
+	assert.ok(seg(80).includes("\x1b[38;5;2m80%\x1b[0m"));
+	assert.ok(seg(79.9).includes("\x1b[38;5;2m80%\x1b[0m"));
+	assert.ok(seg(79.4).includes("\x1b[38;5;3m79%\x1b[0m"));
+	assert.ok(seg(50).includes("\x1b[38;5;3m50%\x1b[0m"));
+	assert.ok(seg(49.4).includes("\x1b[38;5;1m49%\x1b[0m"));
 });
 
 test("renderRows: drops empty lines", () => {
