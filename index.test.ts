@@ -1,41 +1,83 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { readFileSync } from "node:fs";
+import { test, type TestContext } from "node:test";
 import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
-import type { Component } from "@earendil-works/pi-tui";
-import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
-import type { RunState, Seg, SessStats, TpsView } from "./index.ts";
-import { DEFAULTS, ICONS, TIERS, bar, fit, fmtDuration, fmtTps, fmtTokens, gauge, gradient, loadConfig, newRun, newToolState, paintTps, PrismCard, PRISM_VERSION, renderRows, row1, row2, row3, ROW_SEPS, safeFg, seg, sessionStats, sparkline, Tps, toolSeg, tokEst, tpsNum, tierAnsi, tierOf } from "./index.ts";
+import type { Component, TUI } from "@earendil-works/pi-tui";
+import { backgroundAnsi, colorToOklch, foregroundAnsi, rgbColor, stripTerminalSequences, visibleWidth, type Color } from "@earendil-works/pi-tui";
+import prism, { bar, cleanName, DEFAULTS, fit, fmtDuration, fmtTps, fmtTokens, gauge, gradient, ICONS, loadConfig, newRun, newToolState, paintTps, plainBrush, PrismCard, PRISM_VERSION, rainbow, renderRows, row1, row2, row3, safeFg, seg, sessionStats, sparkline, TIERS, tokenColor, tonal, toolSeg, tokEst, topThinkingLevel, Tps, tpsNum, tierAnsi, tierOf, type Config, type EntryLike, type ReasoningCapable, type Row, type RunState, type Seg, type SessStats, type ThinkingLevel, type Timers, type TpsView } from "./index.ts";
 
-/** Structural stand-in for pi's Theme: colors by 256-index, throws on unknown tokens like the real one. */
+/** Each token's 256-colour index, and the colour pi's built-in dark theme gives it (what `colors` hands to blocks). */
+const TOKENS: Record<string, readonly [index: number, hex: string]> = {
+	text: [7, "#dee0e1"], muted: [8, "#9da5a9"], dim: [8, "#7e888e"], borderMuted: [8, "#768186"], accent: [13, "#a798d7"], success: [2, "#68b78d"],
+	warning: [3, "#cd9a22"], error: [1, "#ea7f81"], mdLink: [12, "#69add0"], bashMode: [6, "#5eb286"],
+	thinkingOff: [8, "#6c767b"], thinkingMinimal: [14, "#68808d"], thinkingLow: [14, "#5489a4"], thinkingMedium: [13, "#6185cc"], thinkingHigh: [13, "#9776e5"],
+	thinkingXhigh: [5, "#de54c1"], thinkingMax: [1, "#fe5462"], toolPendingBg: [17, "#34383a"],
+};
+const hexRgb = (hex: string): Color => rgbColor(Number.parseInt(hex.slice(1, 3), 16), Number.parseInt(hex.slice(3, 5), 16), Number.parseInt(hex.slice(5, 7), 16));
+
+/**
+ * Structural stand-in for pi's Theme, faithful where rendering depends on it: `fg()` closes with SGR 39
+ * and `bg()` with 49 (never a full reset), and `style()` closes in reverse order, so colours compose.
+ */
 function mockTheme(ap: "dark" | "light" = "dark", mode: "truecolor" | "256color" = "truecolor"): Theme {
-	const idx: Record<string, number> = {
-		text: 7, muted: 8, dim: 8, borderMuted: 8, accent: 13, success: 2, warning: 3, error: 1,
-		mdLink: 12, bashMode: 6, thinkingOff: 8, thinkingMinimal: 14, thinkingLow: 14, thinkingMedium: 13,
-		thinkingHigh: 13, thinkingXhigh: 5, thinkingMax: 1,
+	const code = (tok: string): string => {
+		if (!(tok in TOKENS)) throw new Error(`Unknown theme color: ${tok}`);
+		return `\x1b[38;5;${TOKENS[tok][0]}m`;
 	};
-	const code = (tok: string) => {
-		if (!(tok in idx)) throw new Error(`Unknown theme color: ${tok}`);
-		return `\x1b[38;5;${idx[tok]}m`;
+	const ansi = (c: unknown, bg: boolean): string => {
+		if (typeof c !== "string") return (bg ? backgroundAnsi : foregroundAnsi)(c as Color, mode);
+		if (!(c in TOKENS)) throw new Error(`Unknown theme color: ${c}`);
+		return `${bg ? "\x1b[48" : "\x1b[38"};5;${TOKENS[c][0]}m`;
 	};
 	return {
 		appearance: ap,
-		fg: (tok: string, s: string) => `${code(tok)}${s}\x1b[0m`,
+		colors: Object.fromEntries(Object.keys(TOKENS).map((k) => [k, hexRgb(TOKENS[k]![1])])),
+		style: (text: string, o: { fg?: unknown; bg?: unknown; bold?: boolean }): string => {
+			let prefix = "";
+			let suffix = "";
+			if (o.fg !== undefined) {
+				prefix += ansi(o.fg, false);
+				suffix = "\x1b[39m";
+			}
+			if (o.bg !== undefined) {
+				prefix += ansi(o.bg, true);
+				suffix = `\x1b[49m${suffix}`;
+			}
+			if (o.bold) {
+				prefix += "\x1b[1m";
+				suffix = `\x1b[22m${suffix}`;
+			}
+			return `${prefix}${text}${suffix}`;
+		},
+		fg: (tok: string, s: string) => `${code(tok)}${s}\x1b[39m`,
+		bg: (tok: string, s: string) => `${ansi(tok, true)}${s}\x1b[49m`,
 		bold: (s: string) => `\x1b[1m${s}\x1b[22m`,
 		getColorMode: () => mode,
 		getFgAnsi: (tok: string) => code(tok),
-		getThinkingBorderColor: (lvl: string) => (s: string) => `${code(`thinking${lvl[0]!.toUpperCase()}${lvl.slice(1)}`)}${s}\x1b[0m`,
+		getThinkingBorderColor: (lvl: string) => (s: string) => `${code(`thinking${lvl[0]!.toUpperCase()}${lvl.slice(1)}`)}${s}\x1b[39m`,
 	} as unknown as Theme;
 }
 const T = mockTheme();
+const plain = (s: string): string => stripTerminalSequences(s);
+const paint = (tok: string, s: string): string => `\x1b[38;5;${TOKENS[tok]![0]}m${s}\x1b[39m`;
+const rgb = (hex: string): string => {
+	const [r, g, b] = [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
+	return `\x1b[38;2;${r};${g};${b}m`;
+};
 
-test("skeleton loads", () => {
-	assert.equal(PRISM_VERSION, "0.1.0");
+// Nerd Font glyphs by name: oct-cpu, md-database, md-folder, dev-git_branch, md-tools, md-pulse, md-clock, md-sigma, pl triangle.
+const MODEL = "\u{F4BC}", CTX = "\u{F01BC}", DIR = "\u{F024B}", GIT = "\uE725", TOOLS = "\u{F1064}", RUN = "\u{F0430}", UP = "\u{F0954}", TOK = "\u{F04A0}", ARROW = "\uE0B0";
+
+test("version: PRISM_VERSION is the package version", () => {
+	const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")) as { version: string };
+	assert.equal(PRISM_VERSION, pkg.version);
 });
 
 test("loadConfig: undefined → defaults, no warnings", () => {
 	const r = loadConfig(undefined);
 	assert.equal(r.cfg.enabled, true);
 	assert.equal(r.cfg.icons, "nerd");
+	assert.equal(r.cfg.style, "blocks");
 	assert.deepEqual(r.cfg.context, { warn: 50, danger: 80, barWidth: 10 });
 	assert.deepEqual(r.cfg.cache, { good: 80, ok: 50 });
 	assert.deepEqual(r.cfg.tools, { maxGroups: 4 });
@@ -47,6 +89,7 @@ test("loadConfig: valid values pass through and missing keys keep defaults", () 
 	const r = loadConfig({
 		enabled: false,
 		icons: "ascii",
+		style: "plain",
 		context: { warn: 60, barWidth: 6 },
 		cache: { good: 90 },
 		tools: { maxGroups: 2 },
@@ -55,6 +98,7 @@ test("loadConfig: valid values pass through and missing keys keep defaults", () 
 	assert.deepEqual(r.cfg, {
 		enabled: false,
 		icons: "ascii",
+		style: "plain",
 		context: { warn: 60, danger: 80, barWidth: 6 },
 		cache: { good: 90, ok: 50 },
 		tools: { maxGroups: 2 },
@@ -85,6 +129,23 @@ test("loadConfig: wrong types and out-of-range values fall back with one warning
 	assert.ok(r.warnings.every((w) => !w.includes("bogus")));
 });
 
+test("loadConfig: every setting is validated — an invalid value on any path warns and falls back", () => {
+	// Walks the defaults, so a setting added below without a validator fails here.
+	const leaves = (o: object, prefix = ""): string[] =>
+		Object.entries(o).flatMap(([k, v]) => (typeof v === "object" ? leaves(v, `${prefix}${k}.`) : [`${prefix}${k}`]));
+	for (const path of leaves(DEFAULTS)) {
+		const bad: Record<string, unknown> = {};
+		let at: Record<string, unknown> = bad;
+		const parts = path.split(".");
+		for (const p of parts.slice(0, -1)) at = at[p] = {} as Record<string, unknown>;
+		at[parts.at(-1)!] = "__invalid__";
+		const r = loadConfig(bad);
+		assert.ok(r.warnings.some((w) => w.startsWith(`piPrism.${path}`)), `${path} warns`);
+		assert.deepEqual(r.cfg, DEFAULTS, `${path} falls back`);
+	}
+	assert.deepEqual(loadConfig({ style: "boxed" }).warnings, ['piPrism.style: expected "blocks" or "plain", got "boxed"; using "blocks"']);
+});
+
 test("loadConfig: a non-object namespace → one warning and full defaults", () => {
 	for (const bad of [null, "piPrism", 42, []]) {
 		const r = loadConfig(bad);
@@ -112,22 +173,37 @@ test("fmtTokens: matches pi's built-in formatTokens", () => {
 	assert.deepEqual([999, 1234, 45_600, 3_900_000, 12_000_000].map(fmtTokens), ["999", "1.2k", "46k", "3.9M", "12M"]);
 });
 
-test("bar: rounds the filled cell count, clamps, and has an ascii variant", () => {
+test("bar: rounds the filled cell count, clamps, keeps one cell for any non-zero fill, and has an ascii variant", () => {
 	assert.equal(bar(0.138, 10, "nerd"), "█░░░░░░░░░");
+	assert.equal(bar(0.03, 10, "nerd"), "█░░░░░░░░░");
 	assert.equal(bar(0.6, 5, "ascii"), "###--");
 	assert.equal(bar(1.5, 3, "nerd"), "███");
 	assert.equal(bar(-1, 3, "nerd"), "░░░");
+	assert.equal(bar(0, 3, "nerd"), "░░░");
 	assert.equal(bar(0.95, 10, "nerd"), "██████████");
 });
 
 test("safeFg: falls back to muted when the theme lacks a token", () => {
-	assert.equal(safeFg(T, "accent", "x"), "\x1b[38;5;13mx\x1b[0m");
-	assert.equal(safeFg(T, "nope" as never, "x"), "\x1b[38;5;8mx\x1b[0m");
+	assert.equal(safeFg(T, "accent", "x"), paint("accent", "x"));
+	assert.equal(safeFg(T, "nope" as never, "x"), paint("muted", "x"));
 });
 
-test("ICONS: both sets have every key", () => {
+test("tokenColor: a token's concrete colour, undefined when the theme lacks it", () => {
+	assert.deepEqual(tokenColor(T, "toolPendingBg"), rgbColor(0x34, 0x38, 0x3a));
+	assert.equal(tokenColor({ ...T, colors: {} } as Theme, "toolPendingBg"), undefined);
+});
+
+test("ICONS: every nerd glyph is one pinned Nerd Font v3 code point; both sets share keys", () => {
+	const ranges = /^[\uE0A0-\uE0D7\uE700-\uE810\uEA60-\uEC7F\uF000-\uF2E0\u{F0001}-\u{F1AF0}\u{F400}-\u{F533}]$/u;
+	for (const [use, g] of Object.entries(ICONS.nerd)) assert.ok(ranges.test(g), `${use}: U+${g.codePointAt(0)!.toString(16).toUpperCase()} is outside Nerd Font v3`);
 	assert.deepEqual(Object.keys(ICONS.nerd).sort(), Object.keys(ICONS.ascii).sort());
-	assert.equal(ICONS.nerd.model, "\uF221");
+	// oct-cpu · md-database · md-folder · dev-git_branch · md-tools · md-pulse · md-clock · md-sigma
+	assert.deepEqual(ICONS.nerd, { model: "\u{F4BC}", ctx: "\u{F01BC}", dir: "\u{F024B}", git: "\uE725", tools: "\u{F1064}", run: "\u{F0430}", up: "\u{F0954}", toolCount: "\u{F1064}", tok: "\u{F04A0}" });
+	assert.deepEqual(ICONS.ascii, { model: "", ctx: "ctx", dir: "", git: "git:", tools: "", run: "", up: "up", toolCount: "tools", tok: "tok" });
+});
+
+test("cleanName: strips control and format characters (bidi overrides, zero-width) and nothing else", () => {
+	assert.equal(cleanName("web\u202Esearch\u200B\nok\u{F4BC} 日本"), `websearchok${MODEL} 日本`);
 });
 
 test("fit: joins with the separator when everything fits; counts separator width; empty → empty", () => {
@@ -169,61 +245,76 @@ test("fit: widths ignore ANSI codes", () => {
 	assert.equal(fit([seg("m", 100, { sticky: true }), seg("x", 1)], 1, ""), "m");
 });
 
+test("fit: zero-width segments never leave a stray separator", () => {
+	assert.equal(fit([seg("a", 2), seg("", 1), seg("b", 3)], 10, " "), "a b");
+	assert.equal(fit([seg("a", 2), seg("", 1)], 10, " "), "a");
+	assert.equal(fit([seg("a", 2), seg("", 1)], 10, " ", () => "]"), "a]");
+	// A fallback that shortens to nothing drops the segment instead of parking it.
+	assert.equal(fit([seg("abc", 1, { fallback: () => seg("", 9) }), seg("de", 5)], 2, ""), "de");
+});
+
+test("fit: a separator function sees both neighbours; the tail lands only when everything fits", () => {
+	const a = seg("aa", 3, { sticky: true }), b = seg("bb", 1), c = seg("cc", 2);
+	const sep = (l: Seg, r: Seg): string => (l.pri < r.pri ? "|" : "/");
+	const tail = (last: Seg): string => `[${last.text}]`;
+	assert.equal(fit([a, b, c], 13, sep, tail), "aa/bb|cc[cc]");
+	assert.equal(fit([a, b, c], 12, sep, tail), "aa/bb|cc[cc]");
+	assert.equal(fit([a, b, c], 11, sep, tail), "aa/cc[cc]");
+	assert.equal(fit([a, b, c], 6, sep, tail), "aa[aa]");
+	assert.equal(fit([a, b, c], 3, sep, tail), "aa"); // the sticky segment fits alone, but not with the tail
+	assert.equal(plain(fit([a, b, c], 1, sep, tail)), "…");
+});
+
+test("renderRows: fits each row, drops empty lines, and closes every attribute a line opened", () => {
+	const r = (segs: Seg[], sep = " "): Row => ({ segs, sep });
+	assert.deepEqual(renderRows([r([seg("a", 1)]), r([]), r([seg("b", 1)], " · ")], 10), ["a\x1b[0m", "b\x1b[0m"]);
+	assert.deepEqual(renderRows([r([], " · ")], 10), []);
+});
+
 test("tierOf: ten tiers with the spec's boundaries", () => {
 	const ids = [-1, 39.9, 40, 69.9, 70, 149.9, 150, 199.9, 200, 299.9, 300, 499.9, 500, 799.9, 800, 999.9, 1000, 1999.9, 2000, 99_999].map((v) => tierOf(v).id);
 	assert.deepEqual(ids, [
 		"slow", "slow", "moderate", "moderate", "smooth", "smooth", "brisk", "brisk", "fast", "fast",
 		"rapid", "rapid", "veryFast", "veryFast", "extreme", "extreme", "hyper", "hyper", "ultra", "ultra",
 	]);
-	assert.equal(TIERS.length, 10);
 });
 
-test("tierAnsi: truecolor dark/light variants and 256-color quantization", () => {
-	const slow = TIERS[0]!;
-	assert.equal(tierAnsi(slow, mockTheme("dark", "truecolor")), "\x1b[38;2;255;107;87m");
-	assert.equal(tierAnsi(slow, mockTheme("light", "truecolor")), "\x1b[38;2;216;72;47m");
-	const q = tierAnsi(slow, mockTheme("dark", "256color"));
+test("tierAnsi: every tier's dark and light hex resolves to its exact truecolor SGR; 256-colour quantizes", () => {
+	for (const tier of TIERS) {
+		assert.equal(tierAnsi(tier, mockTheme("dark", "truecolor")), rgb(tier.dark), `${tier.id} dark`);
+		assert.equal(tierAnsi(tier, mockTheme("light", "truecolor")), rgb(tier.light), `${tier.id} light`);
+	}
+	const q = tierAnsi(TIERS[0]!, mockTheme("dark", "256color"));
 	assert.ok(q.startsWith("\x1b[38;5;") && q.endsWith("m") && /^\d+$/.test(q.slice(7, -1)));
 });
 
-test("paintTps: ultra renders a per-character gradient only in truecolor", () => {
+test("paintTps: ultra renders a per-character gradient only in truecolor; colours close the foreground only", () => {
 	const g = paintTps("abcd", 2500, mockTheme("dark", "truecolor"));
 	assert.equal(g.split("\x1b[38;2;").length - 1, 4);
-	assert.ok(g.endsWith("d\x1b[0m"));
-	assert.equal(stripTerminalSequences(g), "abcd");
+	assert.ok(g.endsWith(`d\x1b[39m`));
+	assert.equal(plain(g), "abcd");
 	const p = paintTps("abcd", 2500, mockTheme("dark", "256color"));
 	assert.equal(p.split("\x1b[38;5;").length - 1, 1);
-	assert.equal(p, `${tierAnsi(TIERS[9]!, mockTheme("dark", "256color"))}abcd\x1b[0m`);
+	assert.equal(p, `${tierAnsi(TIERS[9]!, mockTheme("dark", "256color"))}abcd\x1b[39m`);
 });
 
 test("paintTps: a single ultra character uses the fallback color; non-ultra is a flat color", () => {
-	assert.equal(paintTps("x", 2500, mockTheme("dark", "truecolor")), "\x1b[38;2;167;139;250mx\x1b[0m");
-	assert.equal(paintTps("x", 2500, mockTheme("light", "truecolor")), "\x1b[38;2;103;70;210mx\x1b[0m");
-	assert.equal(paintTps("hi", 45, mockTheme("dark", "truecolor")), "\x1b[38;2;245;185;68mhi\x1b[0m");
+	assert.equal(paintTps("x", 2500, mockTheme("dark", "truecolor")), "\x1b[38;2;167;139;250mx\x1b[39m");
+	assert.equal(paintTps("x", 2500, mockTheme("light", "truecolor")), "\x1b[38;2;103;70;210mx\x1b[39m");
+	assert.equal(paintTps("hi", 45, mockTheme("dark", "truecolor")), "\x1b[38;2;245;185;68mhi\x1b[39m");
 });
 
 test("fmtTps / tpsNum", () => {
 	assert.equal(fmtTps(7.26), "7.3");
 	assert.equal(fmtTps(47.2), "47");
 	assert.equal(fmtTps(1234.5), "1235");
-	assert.equal(stripTerminalSequences(tpsNum(2500, T)), "2500✦");
-	assert.equal(stripTerminalSequences(tpsNum(100, T)), "100");
-});
-
-test("tierAnsi: every tier's dark and light hex resolves to its exact truecolor SGR", () => {
-	const sgrOf = (hex: string) => {
-		const [r, g, b] = [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
-		return `\x1b[38;2;${r};${g};${b}m`;
-	};
-	for (const tier of TIERS) {
-		assert.equal(tierAnsi(tier, mockTheme("dark", "truecolor")), sgrOf(tier.dark), `${tier.id} dark`);
-		assert.equal(tierAnsi(tier, mockTheme("light", "truecolor")), sgrOf(tier.light), `${tier.id} light`);
-	}
+	assert.equal(plain(tpsNum(2500, T)), "2500✦");
+	assert.equal(plain(tpsNum(100, T)), "100");
 });
 
 test("gradient: endpoints are the exact stop colors and the middle is the blended stop", () => {
 	// dark stops #60a5fa → #a78bfa → #c084fc
-	assert.equal(gradient("abc", "dark"), "\x1b[38;2;96;165;250ma\x1b[38;2;167;139;250mb\x1b[38;2;192;132;252mc\x1b[0m");
+	assert.equal(gradient("abc", "dark"), "\x1b[38;2;96;165;250ma\x1b[38;2;167;139;250mb\x1b[38;2;192;132;252mc\x1b[39m");
 	assert.equal(gradient("", "dark"), "");
 });
 
@@ -239,19 +330,19 @@ test("sparkline: empty → empty string", () => {
 });
 
 test("sparkline: min–max normalizes over the window, dim-padded on the left, capped to len", () => {
-	assert.equal(stripTerminalSequences(sparkline([40, 42, 45], 5, T)), "··▁▄█");
+	assert.equal(plain(sparkline([40, 42, 45], 5, T)), "··▁▄█");
 	assert.equal(visibleWidth(sparkline([40, 42, 45], 5, T)), 5);
-	assert.equal(stripTerminalSequences(sparkline([1, 2, 3, 4, 5, 6], 3, T)), "▁▅█");
-	assert.equal(stripTerminalSequences(sparkline([40, 42, 45], 3, T)), "▁▄█");
+	assert.equal(plain(sparkline([1, 2, 3, 4, 5, 6], 3, T)), "▁▅█");
+	assert.equal(plain(sparkline([40, 42, 45], 3, T)), "▁▄█");
 });
 
 test("sparkline: flat series → mid bar, all-zero → bottom bar", () => {
-	assert.equal(stripTerminalSequences(sparkline([50, 50], 4, T)), "··▄▄");
-	assert.equal(stripTerminalSequences(sparkline([0, 0], 2, T)), "▁▁");
+	assert.equal(plain(sparkline([50, 50], 4, T)), "··▄▄");
+	assert.equal(plain(sparkline([0, 0], 2, T)), "▁▁");
 });
 
 test("gauge: 1/8 sub-cell fill with a 40 tps floor and peak scaling", () => {
-	const plainG = (tps: number, peak = 0, len = 4) => stripTerminalSequences(gauge(tps, len, peak, T));
+	const plainG = (tps: number, peak = 0, len = 4) => plain(gauge(tps, len, peak, T));
 	assert.equal(plainG(0), "▕····▏");
 	assert.equal(plainG(5), "▕▌···▏");
 	assert.equal(plainG(20), "▕██··▏");
@@ -334,6 +425,23 @@ test("Tps.stats: avg over the last 60s, all-time mean, p95 by sorted index; empt
 	assert.deepEqual(new Tps(5).stats(0), { avg: 0, mu: 0, p95: 0 });
 });
 
+test("Tps.stats: order statistics are cached between renders and refresh on the next recorded sample", () => {
+	const t = new Tps(5);
+	t.start();
+	t.delta(400, 1000);
+	t.end(100, 2000);
+	assert.deepEqual(t.stats(3000), { avg: 100, mu: 100, p95: 100 });
+	// A write that bypasses `end()` is invisible until the next sample re-dates the cache — even at the buffer cap.
+	t.all.push(300);
+	assert.equal(t.stats(3000).mu, 100);
+	t.start();
+	t.delta(400, 3000);
+	t.end(300, 4000);
+	assert.deepEqual(t.stats(5000), { avg: 200, mu: 700 / 3, p95: 300 });
+	t.reset();
+	assert.deepEqual(t.stats(6000), { avg: 0, mu: 0, p95: 0 });
+});
+
 test("Tps.reset clears everything", () => {
 	const t = new Tps(5);
 	t.start();
@@ -358,7 +466,7 @@ function toolFixture() {
 	add("bash", true, 1);
 	return t;
 }
-const plainSeg = (s: Seg | undefined) => stripTerminalSequences(s?.text ?? "");
+const plainSeg = (s: Seg | undefined) => plain(s?.text ?? "");
 
 test("toolSeg: empty → undefined", () => {
 	assert.equal(toolSeg(newToolState(), 4, ICONS.nerd, T, 0), undefined);
@@ -370,15 +478,24 @@ test("toolSeg: groups by (name, status) in first-seen order; running tools go la
 	assert.equal(plainSeg(toolSeg(t, 4, ICONS.nerd, T, 53_000)), "󱁤  ✓ bash ×2 · ✓ web-search-prime_web_search_prime ×1 · ✗ bash ×1 · ◐ read 3.0s");
 });
 
-test("toolSeg: folds beyond maxGroups into +N (sum of folded calls); fallback shows the total", () => {
+test("toolSeg: finished groups beyond the free slots fold into +N (their call count); running tools are never folded", () => {
 	const t = toolFixture();
 	t.running.set("id1", { name: "read", startMs: 0 });
 	const s = toolSeg(t, 2, ICONS.nerd, T, 0)!;
-	assert.equal(plainSeg(s), "󱁤  ✓ bash ×2 · ✓ web-search-prime_web_search_prime ×1 · +2");
+	assert.equal(plainSeg(s), "󱁤  ✓ bash ×2 · ◐ read 0.0s · +2");
 	assert.equal(s.pri, 100);
 	assert.equal(plainSeg(s.fallback!()), "󱁤 5");
 	assert.equal(s.fallback!()!.pri, 50);
 	assert.equal(s.fallback!()!.fallback, undefined);
+	// With no free slot at all, every finished group folds and the running one still shows.
+	assert.equal(plainSeg(toolSeg(t, 1, ICONS.nerd, T, 0)), "󱁤  ◐ read 0.0s · +4");
+});
+
+test("toolSeg: a long run keeps the running tool visible past maxGroups distinct finished tools", () => {
+	const t = newToolState();
+	for (const name of ["bash", "read", "edit", "write", "grep", "find"]) t.done.set(`✓${name}`, { name, failed: false, n: 1 });
+	t.running.set("id9", { name: "bash", startMs: 3000 });
+	assert.equal(plainSeg(toolSeg(t, 4, ICONS.nerd, T, 4000)), "󱁤  ✓ bash ×1 · ✓ read ×1 · ✓ edit ×1 · ◐ bash 1.0s · +3");
 });
 
 test("toolSeg: ascii icons", () => {
@@ -389,8 +506,8 @@ test("toolSeg: ascii icons", () => {
 
 test("toolSeg: marks, names and counts are colored", () => {
 	const text = toolSeg(toolFixture(), 4, ICONS.nerd, T, 0)!.text;
-	assert.ok(text.includes("\x1b[38;5;2m✓\x1b[0m \x1b[38;5;7mbash\x1b[0m\x1b[38;5;8m ×2\x1b[0m"));
-	assert.ok(text.includes("\x1b[38;5;1m✗\x1b[0m"));
+	assert.ok(text.includes(`${paint("success", "✓")} ${paint("text", "bash")}${paint("dim", " ×2")}`));
+	assert.ok(text.includes(paint("error", "✗")));
 });
 
 test("sessionStats: empty → zeros and nulls", () => {
@@ -427,47 +544,246 @@ test("sessionStats: garbage usage is ignored (zero prompt → null cache hit); i
 	assert.equal(sessionStats([], new Date(100_000).toISOString(), 1000).startMs, null);
 });
 
+test("topThinkingLevel: mirrors pi's getSupportedThinkingLevels", () => {
+	const base: ReasoningCapable = { reasoning: true };
+	assert.equal(topThinkingLevel(undefined), undefined);
+	assert.equal(topThinkingLevel({ reasoning: false, thinkingLevelMap: { max: "max" } }), undefined);
+	// xhigh and max need an explicit mapping; a null opts a level out without hiding the ones above it.
+	assert.equal(topThinkingLevel(base), "high");
+	assert.equal(topThinkingLevel({ ...base, thinkingLevelMap: { xhigh: "x", max: "m" } }), "max");
+	assert.equal(topThinkingLevel({ ...base, thinkingLevelMap: { high: null } }), "medium");
+	assert.equal(topThinkingLevel({ ...base, thinkingLevelMap: { high: null, max: "m" } }), "max");
+	assert.equal(topThinkingLevel({ ...base, thinkingLevelMap: { minimal: null, low: null, medium: null, high: null } }), "off");
+});
+
+test("rainbow: each character takes the nearest of seven stops, so a short label shows distinct hues", () => {
+	// ( m a x ) sample stops 0, 2, 3, 5, 6 of #c084fc #f472b6 #fb923c #facc15 #4ade80 #22d3ee #60a5fa.
+	const hues = (ap: "dark" | "light", mode: "truecolor" | "256color" = "truecolor"): string[] =>
+		[...rainbow("(max)", mockTheme(ap, mode), plainBrush(mockTheme(ap, mode))).matchAll(/\x1b\[38;(?:2;(\d+;\d+;\d+)|5;(\d+))m/g)].map((m) => m[1] ?? `5;${m[2]}`);
+	assert.deepEqual(hues("dark"), ["192;132;252", "251;146;60", "250;204;21", "34;211;238", "96;165;250"]);
+	assert.deepEqual(hues("light"), ["124;58;237", "234;88;12", "202;138;4", "8;145;178", "37;99;235"]);
+	// Seven characters take all seven stops in order, and each closes its own colour.
+	const seven = rainbow("1234567", T, plainBrush(T));
+	assert.deepEqual([...seven.matchAll(/\x1b\[38;2;(\d+;\d+;\d+)m/g)].map((m) => m[1]), ["192;132;252", "244;114;182", "251;146;60", "250;204;21", "74;222;128", "34;211;238", "96;165;250"]);
+	assert.equal(seven.split("\x1b[39m").length - 1, 7);
+	assert.equal(rainbow("", T, plainBrush(T)), "");
+	assert.equal(plain(rainbow("(max)", mockTheme("dark", "256color"), plainBrush(mockTheme("dark", "256color")))), "(max)");
+	assert.equal(hues("dark", "256color").length, 5);
+});
+
 const row1In = {
 	model: "GLM-5.4",
-	thinking: "high" as ReturnType<ExtensionAPI["getThinkingLevel"]>,
+	thinking: "high" as ThinkingLevel,
+	top: false,
 	pct: 13.8,
 	cwd: "/home/me/.pi",
 	home: "/home/me",
 	branch: "main",
 };
-const plain = (s: string) => stripTerminalSequences(s);
 const w1 = (...s: Seg[]) => s.reduce((a, x) => a + x.w, 0) + (s.length - 1); // sep " "
 const w3 = (...s: Seg[]) => s.reduce((a, x) => a + x.w, 0) + 3 * (s.length - 1); // sep " · "
+const PLAIN: Config = { ...DEFAULTS, style: "plain" };
+type Identity = Parameters<typeof row1>[0];
+const row1Row = (d: Identity = row1In, cfg: Config = PLAIN, theme: Theme = T): Row => row1(d, cfg, theme);
+const row1Segs = (d: Identity = row1In, cfg: Config = PLAIN, theme: Theme = T): readonly Seg[] => row1Row(d, cfg, theme).segs;
+const row1Text = (d: Identity = row1In, cfg: Config = PLAIN, theme: Theme = T): string => {
+	const r = row1Row(d, cfg, theme);
+	return plain(fit(r.segs, 999, r.sep, r.tail));
+};
 
-test("row1: full render, unknown context, home dir, detached HEAD, no thinking", () => {
-	const r = row1(row1In, DEFAULTS, T);
-	assert.equal(plain(fit(r, 999, " ")), "\uF221 GLM-5.4(high) 󰆼 █░░░░░░░░░ 13.8% 󰉋 .pi  main");
-	assert.equal(plain(fit(row1({ ...row1In, pct: null }, DEFAULTS, T), 999, " ")), "\uF221 GLM-5.4(high) 󰆼 ────────── ? 󰉋 .pi  main");
-	assert.equal(plain(fit(row1({ ...row1In, pct: 91.2, cwd: "/home/me", branch: "detached" }, DEFAULTS, T), 999, " ")), "\uF221 GLM-5.4(high) 󰆼 █████████░ 91.2% 󰉋 ~  ⚠ detached");
-	assert.equal(plain(fit(row1({ ...row1In, thinking: undefined, branch: null }, DEFAULTS, T), 999, " ")), "\uF221 GLM-5.4 󰆼 █░░░░░░░░░ 13.8% 󰉋 .pi");
-	assert.equal(plain(fit(row1(row1In, { ...DEFAULTS, icons: "ascii" }, T), 999, " ")), "GLM-5.4(high) ctx #--------- 13.8% .pi  main");
+test("row1: full render, unknown context, home dir, detached HEAD, no thinking, ascii", () => {
+	const r = row1Segs();
+	assert.equal(row1Text(), `${MODEL} GLM-5.4(high) ${CTX} █░░░░░░░░░ 13.8% ${DIR} .pi ${GIT} main`);
+	assert.equal(row1Text({ ...row1In, pct: null }), `${MODEL} GLM-5.4(high) ${CTX} ────────── ? ${DIR} .pi ${GIT} main`);
+	assert.equal(row1Text({ ...row1In, pct: 91.2, cwd: "/home/me", branch: "detached" }), `${MODEL} GLM-5.4(high) ${CTX} █████████░ 91.2% ${DIR} ~ ⚠ detached`);
+	assert.equal(row1Text({ ...row1In, thinking: undefined, branch: null }), `${MODEL} GLM-5.4 ${CTX} █░░░░░░░░░ 13.8% ${DIR} .pi`);
+	assert.equal(row1Text(row1In, { ...PLAIN, icons: "ascii" }), "GLM-5.4(high) ctx #--------- 13.8% .pi git: main");
+	// The branch carries its icon and nothing else: no leading-space hack.
+	assert.equal(plain(r[3]!.text), `${GIT} main`);
+	assert.equal(r[3]!.w, 6);
+	assert.equal(row1Row().tail, undefined);
 });
 
-test("row1: context colors follow thresholds; thinking level uses the theme's own colorizer", () => {
-	const warn = fit(row1({ ...row1In, pct: 60 }, DEFAULTS, T), 999, " ");
-	assert.ok(warn.includes("\x1b[38;5;3m██████░░░░\x1b[0m \x1b[38;5;3m60.0%\x1b[0m"));
-	assert.ok(row1({ ...row1In, pct: 85 }, DEFAULTS, T)[1]!.text.includes("\x1b[38;5;1m█████████░\x1b[0m"));
-	assert.ok(row1(row1In, DEFAULTS, T)[0]!.text.includes("\x1b[38;5;13m(high)\x1b[0m"));
+test("row1: context colors follow thresholds; a non-top thinking level uses the theme's own colorizer", () => {
+	const warn = fit(row1Segs({ ...row1In, pct: 60 }), 999, " ");
+	assert.ok(warn.includes(`${paint("warning", "██████░░░░ ")}${paint("warning", "60.0%")}`));
+	assert.ok(row1Segs({ ...row1In, pct: 85 })[1]!.text.includes(paint("error", "█████████░ ")));
+	assert.ok(row1Segs()[0]!.text.includes(paint("thinkingHigh", "(high)")));
+	// Even the level named `max` stays in theme colors when it is not this model's top level.
+	assert.ok(row1Segs({ ...row1In, thinking: "max" })[0]!.text.includes(paint("thinkingMax", "(max)")));
+});
+
+test("row1: the top thinking level is a bold rainbow", () => {
+	const text = row1Segs({ ...row1In, thinking: "max", top: true })[0]!.text;
+	assert.ok(text.includes(`\x1b[1m${rainbow("(max)", T, plainBrush(T))}\x1b[22m`));
+	assert.equal(plain(text), `${MODEL} GLM-5.4(max)`);
+});
+
+test("row1: each segment names the theme colour that tints its block", () => {
+	const tints = (pct: number | null, branch = "main" as string | null) => row1Segs({ ...row1In, pct, branch }).map((s) => s.tint);
+	assert.deepEqual(tints(13.8), ["text", "accent", "mdLink", "bashMode"]);
+	assert.deepEqual(tints(60), ["text", "warning", "mdLink", "bashMode"]);
+	assert.deepEqual(tints(95), ["text", "error", "mdLink", "bashMode"]);
+	assert.deepEqual(tints(null, "detached"), ["text", "dim", "mdLink", "warning"]);
 });
 
 test("row1: degrades branch → directory → 5-cell bar → percent only → model", () => {
-	const r = row1(row1In, DEFAULTS, T);
-	const [model, ctx, dir, branch] = r as [Seg, Seg, Seg, Seg];
+	const r = row1Segs();
+	const [model, ctx, dir, branch] = [...r] as [Seg, Seg, Seg, Seg];
 	const mid = ctx.fallback!()!;
 	const min = mid.fallback!()!;
 	const at = (width: number) => plain(fit(r, width, " "));
-	assert.equal(at(w1(model, ctx, dir, branch)), "\uF221 GLM-5.4(high) 󰆼 █░░░░░░░░░ 13.8% 󰉋 .pi  main");
-	assert.equal(at(w1(model, ctx, dir, branch) - 1), "\uF221 GLM-5.4(high) 󰆼 █░░░░░░░░░ 13.8% 󰉋 .pi");
-	assert.equal(at(w1(model, ctx, dir) - 1), "\uF221 GLM-5.4(high) 󰆼 █░░░░░░░░░ 13.8%");
-	assert.equal(at(w1(model, mid)), "\uF221 GLM-5.4(high) 󰆼 █░░░░ 14%");
-	assert.equal(at(w1(model, min)), "\uF221 GLM-5.4(high) 󰆼 14%");
-	assert.equal(at(w1(model)), "\uF221 GLM-5.4(high)");
+	assert.equal(at(w1(model, ctx, dir, branch)), `${MODEL} GLM-5.4(high) ${CTX} █░░░░░░░░░ 13.8% ${DIR} .pi ${GIT} main`);
+	assert.equal(at(w1(model, ctx, dir, branch) - 1), `${MODEL} GLM-5.4(high) ${CTX} █░░░░░░░░░ 13.8% ${DIR} .pi`);
+	assert.equal(at(w1(model, ctx, dir) - 1), `${MODEL} GLM-5.4(high) ${CTX} █░░░░░░░░░ 13.8%`);
+	assert.equal(at(w1(model, mid)), `${MODEL} GLM-5.4(high) ${CTX} █░░░░ 14%`);
+	assert.equal(at(w1(model, min)), `${MODEL} GLM-5.4(high) ${CTX} 14%`);
+	assert.equal(at(w1(model)), `${MODEL} GLM-5.4(high)`);
 	assert.ok(at(w1(model) - 1).endsWith("…"));
+});
+
+test("row1: thresholds are inclusive at warn and danger; the icon shares the bar's color (dim when unknown)", () => {
+	const ctxText = (pct: number | null) => row1Segs({ ...row1In, pct })[1]!.text;
+	assert.ok(ctxText(50).startsWith(paint("warning", `${CTX} `)));
+	assert.ok(ctxText(49.9).startsWith(paint("accent", `${CTX} `)));
+	assert.ok(ctxText(80).startsWith(paint("error", `${CTX} `)));
+	assert.ok(ctxText(79.9).startsWith(paint("warning", `${CTX} `)));
+	assert.ok(ctxText(null).startsWith(paint("dim", `${CTX} `)));
+});
+
+test("tonal: a block keeps its tint's hue with 30 % of its chroma (capped), at the surface's lightness plus the lift", () => {
+	const surface = rgbColor(52, 56, 58); // dark theme's toolPendingBg
+	const amber = rgbColor(205, 154, 34);
+	const c = tonal(amber, surface, 0.035);
+	const l = colorToOklch(c);
+	const near = (a: number, b: number) => Math.abs(a - b) < 1e-9;
+	assert.equal(c.kind, "oklch");
+	assert.ok(near(l.l, colorToOklch(surface).l + 0.035));
+	assert.ok(near(l.h, colorToOklch(amber).h));
+	assert.ok(near(l.c, colorToOklch(amber).c * 0.3));
+	// A garish tint is capped, and a near-neutral one stays near-neutral.
+	assert.equal(colorToOklch(tonal(rgbColor(255, 0, 0), surface, 0)).c, 0.05);
+	assert.ok(colorToOklch(tonal(rgbColor(222, 224, 225), surface, 0)).c < 0.01);
+});
+
+/** One rendered cell with the SGR colours in force on it (`null` = the terminal's own). */
+interface Cell {
+	ch: string;
+	fg: string | null;
+	bg: string | null;
+}
+
+/** Splits a styled line into cells, the way a terminal lays them out. */
+function cellsOf(line: string): Cell[] {
+	const out: Cell[] = [];
+	let fg: string | null = null;
+	let bg: string | null = null;
+	const re = /\x1b\[([0-9;]*)m/g;
+	let last = 0;
+	let m: RegExpExecArray | null;
+	const flush = (text: string): void => {
+		for (const ch of text) out.push({ ch, fg, bg });
+	};
+	while ((m = re.exec(line))) {
+		flush(line.slice(last, m.index));
+		last = re.lastIndex;
+		const p = m[1] === "" ? [0] : m[1].split(";").map(Number);
+		for (let i = 0; i < p.length; i++) {
+			const k = p[i]!;
+			if (k === 0) {
+				fg = null;
+				bg = null;
+			} else if (k === 39) fg = null;
+			else if (k === 49) bg = null;
+			else if (k === 38 || k === 48) {
+				const key = p[i + 1] === 5 ? `5;${p[i + 2]}` : `2;${p[i + 2]};${p[i + 3]};${p[i + 4]}`;
+				i += p[i + 1] === 5 ? 2 : 4;
+				if (k === 38) fg = key;
+				else bg = key;
+			}
+		}
+	}
+	flush(line.slice(last));
+	return out;
+}
+
+/** A block row must be solid: every cell before the closing separator sits on a background. Returns the cells. */
+function coveredCells(line: string, note: string): Cell[] {
+	const cells = cellsOf(line);
+	const cap = cells.at(-1)!;
+	assert.equal(cap.ch, ARROW, `${note}: the row closes with a separator`);
+	assert.equal(cap.bg, null, `${note}: the closing separator returns to the terminal`);
+	assert.ok(cells.slice(0, -1).every((c) => c.bg !== null), `${note}: every cell — text, icon, padding, separator — carries a background`);
+	return cells;
+}
+
+/** Splits the cells of a block row into its blocks; each must be one flat colour. */
+function blocksOf(cells: readonly Cell[]): { text: string; bg: string }[] {
+	const out: { text: string; bg: string }[] = [];
+	let cur: Cell[] = [];
+	for (const c of cells) {
+		if (c.ch !== ARROW) {
+			cur.push(c);
+			continue;
+		}
+		if (cur.length) {
+			const text = cur.map((x) => x.ch).join("");
+			assert.ok(cur.every((x) => x.bg === cur[0]!.bg), `the block "${text}" is one flat colour`);
+			out.push({ text, bg: cur[0]!.bg! });
+		}
+		cur = [];
+	}
+	return out;
+}
+
+test("row1 blocks: text, icon and padding alike sit on the block's background; separators take their neighbours' colours", () => {
+	const r = row1Row(row1In, DEFAULTS, T);
+	assert.equal(typeof r.sep, "function");
+	const line = fit(r.segs, 200, r.sep, r.tail);
+	const cells = coveredCells(line, "dark");
+	const blocks = blocksOf(cells);
+	assert.deepEqual(blocks.map((b) => b.text), [` ${MODEL} GLM-5.4(high) `, ` ${CTX} █░░░░░░░░░ 13.8% `, ` ${DIR} .pi `, ` ${GIT} main `]);
+	assert.equal(new Set(blocks.map((b) => b.bg)).size, 4, "each block has its own tint");
+	// A separator is drawn in the colour of the block it leaves, on the one it enters; the last returns to the terminal.
+	const seps = cells.filter((c) => c.ch === ARROW);
+	assert.deepEqual(seps.map((c) => [c.fg, c.bg]), [[blocks[0]!.bg, blocks[1]!.bg], [blocks[1]!.bg, blocks[2]!.bg], [blocks[2]!.bg, blocks[3]!.bg], [blocks[3]!.bg, null]]);
+	// A cell of padding on each side of every block, plus the closing separator.
+	assert.equal(visibleWidth(line), w1(...row1Segs()) + 2 * 4 + 1);
+	assert.ok(!line.includes("\x1b[0m"), "no piece issues a full reset");
+	// The level colour, the rainbow and the unknown-context form are pieces like any other.
+	for (const d of [{ ...row1In, thinking: "max" as ThinkingLevel, top: true }, { ...row1In, pct: null }, { ...row1In, branch: "detached" }]) {
+		const v = row1Row(d, DEFAULTS, T);
+		assert.equal(blocksOf(coveredCells(fit(v.segs, 200, v.sep, v.tail), "variant")).length, 4);
+	}
+});
+
+test("row1 blocks: a shortened segment keeps its block, and the row still sheds segments in order", () => {
+	const r = row1Row(row1In, DEFAULTS, T);
+	const at = (width: number) => fit(r.segs, width, r.sep, r.tail);
+	// Full row: 56 columns. The branch (60) goes first, then the directory (70), then the context bar shortens.
+	assert.equal(visibleWidth(at(56)), 56);
+	assert.equal(plain(at(56)), ` ${MODEL} GLM-5.4(high) ${ARROW} ${CTX} █░░░░░░░░░ 13.8% ${ARROW} ${DIR} .pi ${ARROW} ${GIT} main ${ARROW}`);
+	assert.equal(plain(at(55)), ` ${MODEL} GLM-5.4(high) ${ARROW} ${CTX} █░░░░░░░░░ 13.8% ${ARROW} ${DIR} .pi ${ARROW}`);
+	assert.equal(plain(at(46)), ` ${MODEL} GLM-5.4(high) ${ARROW} ${CTX} █░░░░░░░░░ 13.8% ${ARROW}`);
+	assert.equal(plain(at(32)), ` ${MODEL} GLM-5.4(high) ${ARROW} ${CTX} █░░░░ 14% ${ARROW}`);
+	assert.equal(plain(at(31)), ` ${MODEL} GLM-5.4(high) ${ARROW} ${CTX} 14% ${ARROW}`);
+	// Whatever is left of the row is still solid blocks.
+	for (const [width, count] of [[56, 4], [55, 3], [46, 2], [32, 2], [31, 2]] as const) {
+		assert.equal(blocksOf(coveredCells(at(width), `${width} columns`)).length, count);
+	}
+	// Only the sticky model block is left: truncated, and never wider than asked.
+	const tiny = at(9);
+	assert.ok(visibleWidth(tiny) <= 9 && plain(tiny).endsWith("…"));
+});
+
+test("row1 blocks: themes without the surface colour and `ascii` icons render plain text", () => {
+	const bare = { ...T, colors: {} } as Theme;
+	const r = row1(row1In, DEFAULTS, bare);
+	assert.equal(r.tail, undefined);
+	assert.equal(fit(r.segs, 200, r.sep, r.tail), fit(row1Segs(), 200, " "));
+	const ascii = row1(row1In, { ...DEFAULTS, icons: "ascii" }, T);
+	assert.equal(ascii.tail, undefined);
+	assert.ok(!fit(ascii.segs, 200, ascii.sep, ascii.tail).includes("\x1b[48;"));
 });
 
 test("row2: wraps toolSeg; empty when no tools", () => {
@@ -484,11 +800,11 @@ test("row3: full render and the spec's drop order", () => {
 	const [head, cache, turns, up, toolCount, tok, tps] = r as [Seg, Seg, Seg, Seg, Seg, Seg, Seg];
 	const tpsMid = tps.fallback!()!;
 	const at = (width: number) => plain(fit(r, width, " · "));
-	const HEAD = "󰐰  ✓ 3m 24s";
+	const HEAD = `${RUN}  ✓ 3m 24s`;
 	const SPARK = "·········▁▄█";
-	assert.equal(at(w3(head, cache, turns, up, toolCount, tok, tps)), `${HEAD} · cache 98% · turns 13 · 󰥔 2h 32m · 󱁤 84 · 󰊄 3.9M · ${SPARK} 96 tps · μ 94 · p95 115`);
-	assert.equal(at(w3(head, cache, turns, up, toolCount, tps)), `${HEAD} · cache 98% · turns 13 · 󰥔 2h 32m · 󱁤 84 · ${SPARK} 96 tps · μ 94 · p95 115`);
-	assert.equal(at(w3(head, cache, turns, up, tps)), `${HEAD} · cache 98% · turns 13 · 󰥔 2h 32m · ${SPARK} 96 tps · μ 94 · p95 115`);
+	assert.equal(at(w3(head, cache, turns, up, toolCount, tok, tps)), `${HEAD} · cache 98% · turns 13 · ${UP} 2h 32m · ${TOOLS} 84 · ${TOK} 3.9M · ${SPARK} 96 tps · μ 94 · p95 115`);
+	assert.equal(at(w3(head, cache, turns, up, toolCount, tps)), `${HEAD} · cache 98% · turns 13 · ${UP} 2h 32m · ${TOOLS} 84 · ${SPARK} 96 tps · μ 94 · p95 115`);
+	assert.equal(at(w3(head, cache, turns, up, tps)), `${HEAD} · cache 98% · turns 13 · ${UP} 2h 32m · ${SPARK} 96 tps · μ 94 · p95 115`);
 	assert.equal(at(w3(head, cache, turns, tps)), `${HEAD} · cache 98% · turns 13 · ${SPARK} 96 tps · μ 94 · p95 115`);
 	assert.equal(at(w3(head, cache, tps)), `${HEAD} · cache 98% · ${SPARK} 96 tps · μ 94 · p95 115`);
 	assert.equal(at(w3(head, cache, tpsMid)), `${HEAD} · cache 98% · 96 tps · μ 94 · p95 115`);
@@ -499,7 +815,7 @@ test("row3: full render and the spec's drop order", () => {
 });
 
 test("row3: idle shows only the row icon; live tps shows spinner + gauge; tps null → no tps segment; ascii", () => {
-	assert.deepEqual(row3({ run: newRun(), cacheHit: null, sess: null, tps: null }, DEFAULTS, T, 0, 0).map((s) => plain(s.text)), ["󰐰"]);
+	assert.deepEqual(row3({ run: newRun(), cacheHit: null, sess: null, tps: null }, DEFAULTS, T, 0, 0).map((s) => plain(s.text)), [RUN]);
 	const live = row3({ run: { ...newRun(), status: "running", startMs: 0 }, cacheHit: null, sess: null, tps: { streaming: true, live: 20, spark: [], avg: 0, mu: 0, p95: 0, peak: 0 } }, DEFAULTS, T, 0, 3);
 	assert.equal(plain(live[1]!.text), "⠸ ▕█████▌·····▏ 20 tps");
 	assert.equal(plain(live[1]!.fallback!()!.text), "⠸ 20 tps");
@@ -517,29 +833,16 @@ test("row3: TTFT shows the spinner over an empty gauge with `--`; a drained 60 s
 	assert.equal(plain(drained[1]!.text), "··········▁█ μ 94 · p95 115");
 	assert.equal(plain(drained[1]!.fallback!()!.text), "μ 94 · p95 115");
 	assert.equal(drained[1]!.fallback!()!.fallback, undefined);
-	assert.deepEqual(row3({ run: { ...newRun(), status: "cancelled", endMs: 1500 }, cacheHit: null, sess: null, tps: null }, DEFAULTS, T, 0, 0).map((s) => plain(s.text)), ["󰐰  ✗ 1.5s"]);
-});
-
-test("row1: thresholds are inclusive at warn and danger; the icon shares the bar's color (dim when unknown)", () => {
-	assert.ok(row1({ ...row1In, pct: 50 }, DEFAULTS, T)[1]!.text.includes("\x1b[38;5;3m"));
-	assert.ok(row1({ ...row1In, pct: 49.9 }, DEFAULTS, T)[1]!.text.includes("\x1b[38;5;13m"));
-	assert.ok(row1({ ...row1In, pct: 80 }, DEFAULTS, T)[1]!.text.startsWith("\x1b[38;5;1m󰆼\x1b[0m "));
-	assert.ok(row1({ ...row1In, pct: 79.9 }, DEFAULTS, T)[1]!.text.includes("\x1b[38;5;3m"));
-	assert.ok(row1({ ...row1In, pct: null }, DEFAULTS, T)[1]!.text.startsWith("\x1b[38;5;8m󰆼\x1b[0m "));
+	assert.deepEqual(row3({ run: { ...newRun(), status: "cancelled", endMs: 1500 }, cacheHit: null, sess: null, tps: null }, DEFAULTS, T, 0, 0).map((s) => plain(s.text)), [`${RUN}  ✗ 1.5s`]);
 });
 
 test("row3: cache hit colors follow the good/ok thresholds, applied to the rounded value shown", () => {
 	const seg = (cacheHit: number) => row3({ run: newRun(), cacheHit, sess: null, tps: null }, DEFAULTS, T, 0, 0)[1]!.text;
-	assert.ok(seg(80).includes("\x1b[38;5;2m80%\x1b[0m"));
-	assert.ok(seg(79.9).includes("\x1b[38;5;2m80%\x1b[0m"));
-	assert.ok(seg(79.4).includes("\x1b[38;5;3m79%\x1b[0m"));
-	assert.ok(seg(50).includes("\x1b[38;5;3m50%\x1b[0m"));
-	assert.ok(seg(49.4).includes("\x1b[38;5;1m49%\x1b[0m"));
-});
-
-test("renderRows: drops empty lines", () => {
-	assert.deepEqual(renderRows([[seg("a", 1)], [], [seg("b", 1)]], 10), ["a", "b"]);
-	assert.deepEqual(renderRows([[], [], []], 10, ROW_SEPS), []);
+	assert.ok(seg(80).includes(paint("success", "80%")));
+	assert.ok(seg(79.9).includes(paint("success", "80%")));
+	assert.ok(seg(79.4).includes(paint("warning", "79%")));
+	assert.ok(seg(50).includes(paint("warning", "50%")));
+	assert.ok(seg(49.4).includes(paint("error", "49%")));
 });
 
 test("PrismCard: fixed-width framed card with config summary, ten tier rows, stats line; any key closes", () => {
@@ -556,16 +859,280 @@ test("PrismCard: fixed-width framed card with config summary, ten tier rows, sta
 	assert.ok(lines.every((l) => visibleWidth(l) === card.width));
 	const text = lines.map(plain);
 	assert.ok(text[1]!.includes("prism"));
-	assert.ok(lines[10]!.includes("\x1b[38;2;255;107;87m██\x1b[0m"), "tier swatch carries its real tier color");
-	assert.ok(text[3]!.includes("enabled on") && text[3]!.includes("icons nerd"));
+	assert.ok(lines[10]!.includes("\x1b[38;2;255;107;87m██\x1b[39m"), "tier swatch carries its real tier color");
+	assert.ok(text[3]!.includes("enabled on") && text[3]!.includes("icons nerd · blocks"));
 	assert.ok(text[4]!.includes("warn 50 · danger 80 · bar 10"));
 	assert.ok(text[7]!.includes("sparkline 12 · gauge 11"));
 	assert.ok(text[9]!.includes("Speed tiers"));
 	assert.ok(text[10]!.includes("Slow") && text[10]!.includes("0–39"));
 	assert.ok(text[19]!.includes("Ultra") && text[19]!.includes("≥ 2000") && text[19]!.includes("✦"));
 	assert.ok(text[20]!.includes("avg 96 · μ 94 · p95 115"));
-	assert.ok(text[21]!.includes("Esc"));
+	assert.ok(text[21]!.includes("any key"));
 	card.handleInput("x");
 	assert.ok(closed);
 	assert.equal(card.focused, false);
+});
+
+test("PrismCard: a value longer than the frame is truncated with an ellipsis instead of breaking the border", () => {
+	const card = new PrismCard({ ...DEFAULTS, context: { ...DEFAULTS.context, barWidth: 20 } }, T, "x".repeat(80), () => {});
+	const lines = card.render(80);
+	assert.ok(lines.every((l) => visibleWidth(l) === card.width));
+	assert.ok(plain(lines[20]!).includes("…"));
+});
+
+/** pi's real `Theme`, by path: the package's `exports` map does not expose its internals. */
+async function realTheme(name: "dark" | "light", mode: "truecolor" | "256color" = "truecolor"): Promise<Theme> {
+	const dir = new URL("./node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/", import.meta.url);
+	const { loadThemeFromPath } = (await import(new URL("theme.js", dir).href)) as { loadThemeFromPath(path: string, mode?: "truecolor" | "256color"): Theme };
+	return loadThemeFromPath(decodeURI(new URL(`${name}.json`, dir).pathname), mode);
+}
+
+test("integration: under pi's real themes every cell of row 1's blocks carries its background, and the row fits and closes cleanly", async () => {
+	for (const [name, mode] of [["dark", "truecolor"], ["light", "truecolor"], ["dark", "256color"]] as const) {
+		const theme = await realTheme(name, mode);
+		const note = `${name}/${mode}`;
+		for (const d of [{ ...row1In, thinking: "max" as ThinkingLevel, top: true }, row1In, { ...row1In, pct: null }]) {
+			const line = renderRows([row1(d, DEFAULTS, theme)], 160)[0]!;
+			const ctx = d.pct === null ? "────────── ?" : "█░░░░░░░░░ 13.8%";
+			assert.deepEqual(blocksOf(coveredCells(line, note)).map((b) => b.text), [` ${MODEL} GLM-5.4(${d.thinking}) `, ` ${CTX} ${ctx} `, ` ${DIR} .pi `, ` ${GIT} main `], note);
+			assert.equal(visibleWidth(line), w1(...row1Segs(d, PLAIN, theme)) + 2 * 4 + 1, `${note}: text + padding + separators`);
+			assert.ok(line.endsWith(`${ARROW}\x1b[39m\x1b[0m`), `${note}: closed by a separator, then everything reset`);
+			assert.equal(line.indexOf("\x1b[0m"), line.length - 4, `${note}: no full reset inside the row`);
+		}
+		// Narrow terminals shed blocks in drop order; only when the sticky model block alone is too wide does the row truncate.
+		const top = { ...row1In, thinking: "max" as ThinkingLevel, top: true };
+		const at = (width: number) => renderRows([row1(top, DEFAULTS, theme)], width)[0]!;
+		assert.equal(plain(at(30)), ` ${MODEL} GLM-5.4(max) ${ARROW} ${CTX} 14% ${ARROW}`, note);
+		assert.equal(blocksOf(coveredCells(at(30), `${note} at 30 columns`)).length, 2);
+		const tiny = at(12);
+		assert.ok(visibleWidth(tiny) <= 12 && plain(tiny).includes("…"), note);
+	}
+});
+
+// ── Extension entry: the event → state → render contract ─────────────────────
+
+/** Drives the entry the way pi does: registered handlers fire by name against a fake context, timers are manual. */
+function harness(settings: () => unknown = () => ({})) {
+	const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
+	const commands = new Map<string, { handler: (args: string, ctx: unknown) => Promise<void> }>();
+	const intervals = new Map<unknown, { fn: () => void; ms: number }>();
+	const renders = { n: 0 };
+	const toasts: [string, string][] = [];
+	const session = { id: "s1", leaf: null as string | null, entries: [] as EntryLike[] };
+	type Footer = { render(width: number): string[]; dispose(): void };
+	let footer: Footer | undefined;
+	const tui = { requestRender: () => { renders.n++; } } as unknown as TUI;
+	const timers: Timers = {
+		setInterval: (fn, ms) => {
+			const handle = { fn, ms };
+			intervals.set(handle, handle);
+			return handle;
+		},
+		clearInterval: (handle) => {
+			intervals.delete(handle);
+		},
+	};
+	const ctx = {
+		mode: "tui",
+		cwd: "/home/me/.pi",
+		model: undefined as (ReasoningCapable & { id?: string; name?: string }) | undefined,
+		thinkingLevel: undefined as ThinkingLevel | undefined,
+		getContextUsage: (): { tokens: number; contextWindow: number; percent: number | null } => ({ tokens: 0, contextWindow: 0, percent: 10 }),
+		sessionManager: { getSessionId: () => session.id, getLeafId: () => session.leaf, getEntries: () => session.entries, getHeader: () => undefined },
+		ui: {
+			setFooter: (f: ((tui: TUI, theme: Theme, data: { getGitBranch(): string | null }) => Footer) | undefined) => {
+				footer?.dispose();
+				footer = f?.(tui, T, { getGitBranch: () => null });
+			},
+			notify: (message: string, level: string) => {
+				toasts.push([message, level]);
+			},
+			custom: async () => {},
+		},
+	};
+	prism(
+		{
+			on: (name: string, handler: (event: unknown, ctx: unknown) => unknown) => {
+				handlers.set(name, handler);
+				return () => {};
+			},
+			registerCommand: (name: string, options: { handler: (args: string, ctx: unknown) => Promise<void> }) => {
+				commands.set(name, options);
+			},
+			getSettings: () => settings(),
+		} as unknown as ExtensionAPI,
+		timers,
+	);
+	const fire = (name: string, event: unknown = {}): void => {
+		handlers.get(name)!(event, ctx);
+	};
+	return {
+		ctx,
+		session,
+		intervals,
+		renders,
+		toasts,
+		fire,
+		prism: () => commands.get("prism")!.handler,
+		footer: () => footer,
+		rows: () => footer!.render(300),
+		tick: (ms: number) => {
+			for (const i of intervals.values()) if (i.ms === ms) i.fn();
+		},
+	};
+}
+
+const rowWith = (rows: string[], re: RegExp): string => {
+	const hit = rows.map(plain).find((r) => re.test(r));
+	assert.ok(hit, `no row matches ${re}`);
+	return hit;
+};
+
+test("wiring: session_start loads settings, reports their warnings once and installs the footer (tui and enabled only)", () => {
+	const h = harness(() => ({ piPrism: { context: { warn: 999 }, style: "plain" } }));
+	h.ctx.mode = "json";
+	h.fire("session_start");
+	assert.equal(h.footer(), undefined);
+	assert.equal(h.toasts.length, 1);
+	assert.ok(h.toasts[0]![0]!.includes("piPrism.context.warn") && h.toasts[0]![1] === "warning");
+	h.ctx.mode = "tui";
+	h.fire("session_start");
+	assert.ok(h.footer());
+	// Idle with an empty session: the identity row and row 3's lone icon, plain because the settings say so.
+	assert.equal(h.rows().length, 2);
+	assert.ok(!h.rows()[0]!.includes("\x1b[48;"));
+	// `ascii` icons bring no powerline glyphs, so blocks stay off whatever `style` says.
+	const ascii = harness(() => ({ piPrism: { icons: "ascii" } }));
+	ascii.fire("session_start");
+	assert.ok(!ascii.rows()[0]!.includes("\x1b[48;") && !plain(ascii.rows()[0]!).includes(ARROW));
+	const off = harness(() => ({ piPrism: { enabled: false } }));
+	off.fire("session_start");
+	assert.equal(off.footer(), undefined);
+});
+
+test("wiring: row 1 follows ctx — model name, top-level rainbow, no level for a model without reasoning — and blocks by default", () => {
+	const h = harness();
+	h.fire("session_start");
+	h.ctx.model = { id: "zai/glm-5.4", name: "GLM\u200B-5.4", reasoning: true, thinkingLevelMap: { max: "max" } };
+	h.ctx.thinkingLevel = "max";
+	let row = h.rows()[0]!;
+	assert.ok(row.includes("\x1b[48;"), "blocks are the default style");
+	// The first rainbow colour, painted on the block rather than on the terminal.
+	assert.ok(row.includes("\x1b[38;2;192;132;252m\x1b[48;2;"), "the top level is the rainbow");
+	assert.ok(plain(row).includes(`${MODEL} GLM-5.4(max)`));
+	assert.equal(blocksOf(coveredCells(row, "entry")).length, 3);
+	// Below the top level: the theme's colour, no rainbow.
+	h.ctx.thinkingLevel = "high";
+	row = h.rows()[0]!;
+	assert.ok(!row.includes("\x1b[38;2;192;132;252m"));
+	assert.ok(plain(row).includes(`${MODEL} GLM-5.4(high)`));
+	blocksOf(coveredCells(row, "entry: theme-coloured level"));
+	// A model without reasoning reports `off`; the suffix is noise there and is dropped.
+	h.ctx.model = { id: "no/reasoning", name: "Plain", reasoning: false };
+	h.ctx.thinkingLevel = "off";
+	assert.ok(plain(h.rows()[0]!).includes(`${MODEL} Plain ${ARROW}`));
+});
+
+test("wiring: a throwing host read degrades to one line instead of failing the render", (t: TestContext) => {
+	t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+	const h = harness();
+	h.fire("session_start");
+	h.ctx.getContextUsage = () => {
+		throw new Error("boom\n\u202E");
+	};
+	// The message is flattened to one clean line, narrows with the terminal, and closes like any other row.
+	assert.deepEqual(h.rows().map(plain), ["prism: render failed (boom)"]);
+	const narrow = h.footer()!.render(12);
+	assert.deepEqual(narrow.map(plain), ["prism: rend…"]);
+	assert.ok(narrow[0]!.endsWith("\x1b[0m"));
+	assert.deepEqual(h.footer()!.render(0), []);
+});
+
+test("wiring: a run drives rows, timers and status end to end", (t: TestContext) => {
+	t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+	const h = harness();
+	h.fire("session_start");
+	h.fire("agent_start");
+	assert.deepEqual([...h.intervals.values()].map((i) => i.ms), [1000]);
+	t.mock.timers.tick(3000);
+	h.fire("turn_start");
+	h.fire("turn_start");
+	h.fire("tool_execution_start", { toolCallId: "t1", toolName: "bash" });
+	assert.equal(rowWith(h.rows(), /bash/), `${TOOLS}  ◐ bash 0.0s`);
+	assert.equal(rowWith(h.rows(), /turns/), `${RUN}  ◐ 3.0s · turns 2`);
+	// Streaming: a 200 ms spinner timer joins the 1 s one and asks for repaints.
+	h.fire("message_start", { message: { role: "assistant" } });
+	assert.deepEqual([...h.intervals.values()].map((i) => i.ms), [1000, 200]);
+	t.mock.timers.tick(1000);
+	h.fire("message_update", { message: { role: "assistant" }, assistantMessageEvent: { type: "text_delta", delta: "x".repeat(400) } });
+	t.mock.timers.tick(1000);
+	const before = h.renders.n;
+	h.tick(200);
+	assert.equal(h.renders.n, before + 1);
+	assert.match(rowWith(h.rows(), /tps/), / ◐ 5\.0s · turns 2 · . ▕███████████▏ 100 tps$/);
+	// Message end records the sample (400 chars ≈ 100 tokens in 2 s) and stops the spinner timer.
+	t.mock.timers.tick(1000);
+	h.fire("message_end", { message: { role: "assistant", usage: { output: 100 } } });
+	assert.deepEqual([...h.intervals.values()].map((i) => i.ms), [1000]);
+	const spark = "···········▄"; // one sample: padded to the sparkline width
+	assert.equal(rowWith(h.rows(), /μ/), `${RUN}  ◐ 6.0s · turns 2 · ${spark} 50 tps · μ 50 · p95 50`);
+	t.mock.timers.tick(2000);
+	h.fire("tool_execution_end", { toolCallId: "t1", toolName: "bash", result: "", isError: false });
+	assert.equal(rowWith(h.rows(), /bash/), `${TOOLS}  ✓ bash ×1`);
+	h.fire("agent_end", { messages: [{ role: "assistant", stopReason: "stop" }] });
+	assert.equal(h.intervals.size, 0);
+	assert.equal(rowWith(h.rows(), new RegExp(`^${RUN}`)), `${RUN}  ✓ 8.0s · turns 2 · ${spark} 50 tps · μ 50 · p95 50`);
+	// The next run starts clean (tools and turns reset; session-wide tps statistics stay); an aborted one ends as ✗.
+	h.fire("agent_start");
+	assert.equal(h.rows().some((r) => plain(r).includes("bash")), false);
+	h.fire("agent_end", { messages: [{ role: "assistant", stopReason: "aborted" }] });
+	assert.equal(rowWith(h.rows(), new RegExp(`^${RUN}`)), `${RUN}  ✗ 0.0s · ${spark} 50 tps · μ 50 · p95 50`);
+});
+
+test("wiring: timers resume after a mid-run /prism off then on", async () => {
+	const h = harness();
+	h.fire("session_start");
+	h.fire("agent_start");
+	h.fire("message_start", { message: { role: "assistant" } });
+	await h.prism()("off", h.ctx);
+	assert.equal(h.intervals.size, 0);
+	assert.equal(h.footer(), undefined);
+	await h.prism()("on", h.ctx);
+	assert.deepEqual([...h.intervals.values()].map((i) => i.ms), [1000, 200]);
+	assert.ok(h.footer());
+});
+
+test("wiring: /prism reload re-reads settings; unknown arguments print usage; non-tui modes refuse", async () => {
+	let settings: unknown = { piPrism: { style: "plain" } };
+	const h = harness(() => settings);
+	h.fire("session_start");
+	assert.ok(!h.rows()[0]!.includes("\x1b[48;"));
+	settings = { piPrism: { style: "blocks", tps: { sparkline: 8 } } };
+	await h.prism()("reload", h.ctx);
+	assert.ok(h.rows()[0]!.includes("\x1b[48;"));
+	assert.deepEqual(h.toasts.at(-1), ["prism reloaded", "info"]);
+	settings = { piPrism: { enabled: false, tps: { gauge: 1 } } };
+	await h.prism()("reload", h.ctx);
+	assert.equal(h.footer(), undefined);
+	assert.ok(h.toasts.at(-1)![0]!.includes("piPrism.tps.gauge"));
+	await h.prism()("on", h.ctx);
+	assert.ok(h.footer());
+	await h.prism()("bogus", h.ctx);
+	assert.deepEqual(h.toasts.at(-1), ["Usage: /prism [on|off|reload]", "info"]);
+	h.ctx.mode = "rpc";
+	await h.prism()("", h.ctx);
+	assert.deepEqual(h.toasts.at(-1), ["piPrism requires terminal mode", "info"]);
+});
+
+test("wiring: tps disabled → no spinner timer and no tps segment, while the rest of the run still shows", (t: TestContext) => {
+	t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+	const h = harness(() => ({ piPrism: { tps: { enabled: false } } }));
+	h.fire("session_start");
+	h.fire("agent_start");
+	h.fire("message_start", { message: { role: "assistant" } });
+	t.mock.timers.tick(5000);
+	h.fire("message_update", { message: { role: "assistant" }, assistantMessageEvent: { type: "text_delta", delta: "x".repeat(400) } });
+	h.fire("message_end", { message: { role: "assistant", usage: { output: 100 } } });
+	assert.deepEqual([...h.intervals.values()].map((i) => i.ms), [1000]);
+	assert.deepEqual(h.rows().map(plain), [` ${MODEL} no-model ${ARROW} ${CTX} █░░░░░░░░░ 10.0% ${ARROW} ${DIR} .pi ${ARROW}`, `${RUN}  ◐ 5.0s`]);
 });
