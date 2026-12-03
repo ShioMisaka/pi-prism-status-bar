@@ -1,5 +1,7 @@
 // ── Config ────────────────────────────────────────────────────────────────────
 
+export type TpsStatsSetting = "both" | "mu" | "p95" | "none";
+
 export interface Config {
 	enabled: boolean;
 	icons: "nerd" | "ascii";
@@ -8,7 +10,7 @@ export interface Config {
 	context: { warn: number; danger: number; barWidth: number };
 	cache: { good: number; ok: number };
 	tools: { maxGroups: number };
-	tps: { enabled: boolean; sparkline: number; gauge: number };
+	tps: { enabled: boolean; sparkline: number; stats: TpsStatsSetting };
 }
 
 export const DEFAULTS: Config = {
@@ -18,7 +20,7 @@ export const DEFAULTS: Config = {
 	context: { warn: 50, danger: 80, barWidth: 10 },
 	cache: { good: 80, ok: 50 },
 	tools: { maxGroups: 4 },
-	tps: { enabled: true, sparkline: 12, gauge: 11 },
+	tps: { enabled: true, sparkline: 12, stats: "both" },
 };
 
 const RANGES = {
@@ -28,11 +30,10 @@ const RANGES = {
 	"cache.good": [0, 100],
 	"cache.ok": [0, 100],
 	"tools.maxGroups": [1, 10],
-	"tps.sparkline": [4, 24],
-	"tps.gauge": [5, 20],
+	"tps.sparkline": [0, 24],
 } satisfies Record<string, readonly [number, number]>;
 
-/** The eight numeric setting paths; a typo at a `num()` call site is a compile error. */
+/** The seven numeric setting paths; a typo at a `num()` call site is a compile error. */
 type NumPath = keyof typeof RANGES;
 
 type Warnings = string[];
@@ -116,7 +117,7 @@ export function loadConfig(raw: unknown): { cfg: Config; warnings: Warnings } {
 			tps: {
 				enabled: bool(tps.enabled, "piPrism.tps.enabled", DEFAULTS.tps.enabled, warnings),
 				sparkline: num(tps.sparkline, "tps.sparkline", DEFAULTS.tps.sparkline, warnings),
-				gauge: num(tps.gauge, "tps.gauge", DEFAULTS.tps.gauge, warnings),
+				stats: oneOf(tps.stats, "piPrism.tps.stats", ["both", "mu", "p95", "none"], warnings),
 			},
 		},
 		warnings,

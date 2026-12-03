@@ -1,40 +1,42 @@
 import type { Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
-import type { Config } from "../config.ts";
-import { PRI, type Seg, seg } from "../segments.ts";
+import type { Config, TpsStatsSetting } from "../config.ts";
+import { type Join, PRI, type Seg, seg } from "../segments.ts";
 import type { SessStats } from "../session.ts";
 import { fmtDuration, fmtTokens, ICONS } from "../text.ts";
 import { safeFg } from "../theme.ts";
-import { gauge, SPIN, sparkline, type TpsView, tpsNum } from "../tps/index.ts";
+import { type TpsMeterOptions, type TpsMeterRender, type TpsStatKey, type TpsView, tpsMeter } from "../tps/index.ts";
 import type { RunState } from "./state.ts";
 
 // ── Row 3: runtime ────────────────────────────────────────────────────────────
 
-/** TPS segment: live `⠹ ▕███···▏ 47 tps` (`-- tps` before the first token), or sparkline + latest · μ · p95 with the spec's drop chain. */
+/** The meter's stat list per `piPrism.tps.stats` setting. */
+const STATS: Record<TpsStatsSetting, readonly TpsStatKey[]> = {
+	both: ["mu", "p95"],
+	mu: ["mu"],
+	p95: ["p95"],
+	none: [],
+};
+
+/** Between row 3's segments: ` · `, except a single space before a block — its cap is the separator. */
+export const row3Sep: Join = (_l, r) => (r.bg ? " " : " · ");
+
+/** The tps meter as one Seg with the spec's fallback chain: full → compact (no stats) → minimal (head + rate), each level carrying the block's bg. */
 function tpsSeg(v: TpsView | null, cfg: Config, theme: Theme, spin: number): Seg | undefined {
 	if (!v) return undefined;
-	const unit = theme.fg("dim", "tps");
-	if (v.streaming) {
-		const s = theme.fg("accent", SPIN[spin % SPIN.length]!);
-		// Before the first delta there is no rate yet: show `--` over an empty gauge instead of a red `0 tps`.
-		const num = `${v.live === null ? theme.fg("dim", "--") : tpsNum(v.live, theme)} ${unit}`;
-		return seg(
-			`${s} ${gauge(v.live ?? 0, cfg.tps.gauge, Math.max(...v.spark, v.live ?? 0), theme)} ${num}`,
-			PRI.tps,
-			{
-				fallback: () => seg(`${s} ${num}`, PRI.tpsStats),
-			},
-		);
-	}
-	if (v.mu <= 0) return undefined;
-	const last = v.spark.at(-1) ?? 0;
-	const sep = theme.fg("dim", " · ");
-	const stats = `${theme.fg("dim", "μ ")}${tpsNum(v.mu, theme)}${sep}${theme.fg("dim", "p95 ")}${tpsNum(v.p95, theme)}`;
-	const spark = sparkline(v.spark, cfg.tps.sparkline, theme);
-	const plainTps = `${tpsNum(last, theme)} ${unit}`;
-	const mid = `${plainTps}${sep}${stats}`;
-	return seg(`${spark} ${mid}`, PRI.tps, {
-		fallback: () => seg(mid, PRI.tpsStats, { fallback: () => seg(plainTps, PRI.tpsAvg) }),
-	});
+	const base: TpsMeterOptions = {
+		bars: cfg.tps.sparkline,
+		stats: STATS[cfg.tps.stats],
+		head: true,
+		block: cfg.style === "blocks" && cfg.icons !== "ascii",
+		numWidth: 3,
+	};
+	const min = tpsMeter(v, { ...base, bars: 0, stats: [] }, theme, spin);
+	if (!min) return undefined;
+	const toSeg = (m: TpsMeterRender, pri: number, fallback?: () => Seg): Seg =>
+		seg(m.text, pri, { ...(m.bg ? { bg: m.bg } : {}), ...(fallback ? { fallback } : {}) });
+	const minSeg = toSeg(min, PRI.tpsMin);
+	const compSeg = toSeg(tpsMeter(v, { ...base, stats: [] }, theme, spin)!, PRI.tpsCompact, () => minSeg);
+	return toSeg(tpsMeter(v, base, theme, spin)!, PRI.tps, () => compSeg);
 }
 
 /** Runtime: status + elapsed, cache hit, turns, session duration, session tools, session tokens, tps. */

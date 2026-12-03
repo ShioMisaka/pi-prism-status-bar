@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { backgroundAnsi, rgbColor, visibleWidth } from "@earendil-works/pi-tui";
-import { gauge, sparkline } from "../../src/tps/sparkline.ts";
+import { sparkline } from "../../src/tps/sparkline.ts";
 import { cellsOf } from "../support/cells.ts";
 import { plain, T } from "../support/theme.ts";
 
@@ -64,17 +64,4 @@ test("sparkline with a bg: dots and bars alike sit on it, the heights unchanged"
 	const k = backgroundAnsi(BG, "truecolor").slice("\x1b[48;".length, -1);
 	assert.equal(plain(sparkline([40, 42], 3, T, 45, BG)), "▁██");
 	assert.deepEqual([...new Set(cellsOf(sparkline([40, 42], 3, T, 45, BG)).map((c) => c.bg))], [k]);
-});
-
-test("gauge: 1/8 sub-cell fill with a 40 tps floor and peak scaling", () => {
-	const plainG = (tps: number, peak = 0, len = 4) => plain(gauge(tps, len, peak, T));
-	assert.equal(plainG(0), "▕····▏");
-	assert.equal(plainG(5), "▕▌···▏");
-	assert.equal(plainG(20), "▕██··▏");
-	assert.equal(plainG(30), "▕███·▏");
-	assert.equal(plainG(100), "▕████▏");
-	assert.equal(plainG(10, 100), "▕▍···▏");
-	assert.equal(plainG(1.25), "▕▏···▏");
-	assert.equal(plainG(8.75), "▕▉···▏");
-	assert.equal(visibleWidth(gauge(47, 11, 0, T)), 13);
 });

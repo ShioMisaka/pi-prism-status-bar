@@ -1,12 +1,11 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { type Color, colorToHex, visibleWidth } from "@earendil-works/pi-tui";
+import { type Color, colorToHex } from "@earendil-works/pi-tui";
 import { blockBrush, plainBrush } from "../theme.ts";
 import { paintTps } from "./tiers.ts";
 
 // ── TPS rendering ────────────────────────────────────────────────────────────────────
 
 const BLOCKS = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"] as const;
-const HBLOCKS = ["▏", "▎", "▍", "▌", "▋", "▊", "▉"] as const; // index + 1 = filled eighths
 
 let sparkMemo = { key: "", out: "" };
 
@@ -54,15 +53,4 @@ export function sparkline(
 	}
 	sparkMemo = { key, out };
 	return out;
-}
-
-/** Horizontal sub-cell gauge: `▕███▋····▏`, scaled to `max(peak, 40)`, fill colored by speed. */
-export function gauge(tps: number, len: number, peak: number, theme: Theme): string {
-	const frac = Math.max(0, Math.min(1, tps / Math.max(peak, 40)));
-	const eighths = Math.round(frac * len * 8);
-	const full = Math.floor(eighths / 8);
-	let fill = "█".repeat(full);
-	if (full < len && eighths % 8 > 0) fill += HBLOCKS[(eighths % 8) - 1]!;
-	const track = "·".repeat(Math.max(0, len - visibleWidth(fill)));
-	return `${theme.fg("dim", "▕")}${paintTps(fill, tps, theme)}${theme.fg("dim", `${track}▏`)}`;
 }

@@ -7,7 +7,7 @@ import { plain, T } from "./support/theme.ts";
 
 test("PrismCard: fixed-width framed card with config summary, ten tier rows, stats line; any key closes", () => {
 	let closed = false;
-	const card = new PrismCard(DEFAULTS, T, "avg 96 · μ 94 · p95 115", () => {
+	const card = new PrismCard(DEFAULTS, T, "last 96 · μ 94 · p95 115", () => {
 		closed = true;
 	});
 	// Compile-time contract: pi's `ctx.ui.custom` factory must return a `Component` (render + invalidate).
@@ -22,11 +22,11 @@ test("PrismCard: fixed-width framed card with config summary, ten tier rows, sta
 	assert.ok(lines[10]!.includes("\x1b[38;2;255;107;87m██\x1b[39m"), "tier swatch carries its real tier color");
 	assert.ok(text[3]!.includes("enabled on") && text[3]!.includes("icons nerd · blocks"));
 	assert.ok(text[4]!.includes("warn 50 · danger 80 · bar 10"));
-	assert.ok(text[7]!.includes("sparkline 12 · gauge 11"));
+	assert.ok(text[7]!.includes("sparkline 12 · stats both"));
 	assert.ok(text[9]!.includes("Speed tiers"));
 	assert.ok(text[10]!.includes("Slow") && text[10]!.includes("0–39"));
 	assert.ok(text[19]!.includes("Ultra") && text[19]!.includes("≥ 2000") && text[19]!.includes("✦"));
-	assert.ok(text[20]!.includes("avg 96 · μ 94 · p95 115"));
+	assert.ok(text[20]!.includes("last 96 · μ 94 · p95 115"));
 	assert.ok(text[21]!.includes("any key"));
 	card.handleInput("x");
 	assert.ok(closed);
@@ -46,7 +46,7 @@ test("PrismCard: a value longer than the frame is truncated with an ellipsis ins
 });
 
 test("PrismCard: honours the width pi hands it — a terminal narrower than 46 columns keeps its frame", () => {
-	const card = new PrismCard(DEFAULTS, T, "avg 96 · μ 94 · p95 115", () => {});
+	const card = new PrismCard(DEFAULTS, T, "last 96 · μ 94 · p95 115", () => {});
 	for (const width of [2, 12, 30, 46, 80]) {
 		const lines = card.render(width);
 		const expected = Math.min(46, width);

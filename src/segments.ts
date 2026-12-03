@@ -19,14 +19,14 @@ export const PRI = {
 	toolsCount: 50,
 
 	head: 100,
-	tpsStats: 54,
-	cache: 50,
 	tps: 46,
+	tpsCompact: 50, // tps: the stats are gone
+	tpsMin: 90, // tps: head + rate only
+	cache: 50,
 	turns: 40,
 	sessAge: 30,
 	sessTools: 20,
 	sessTokens: 10,
-	tpsAvg: 90,
 } as const;
 
 /** One visible element of a row. `fallback` yields a shorter form; `sticky` is never dropped. */
@@ -37,7 +37,7 @@ export interface Seg {
 	sticky?: boolean;
 	/** Theme token this segment is drawn in. Under `style: "blocks"` it also tints the block's background, unless the block has a fixed colour of its own (the identity block). */
 	tint?: ThemeColor;
-	/** The block's background; set by `row1()`, read when separators are drawn. */
+	/** The block's background; set by row 1's blocks and row 3's tps block, read when separators are drawn. */
 	bg?: Color;
 	fallback?: () => Seg | undefined;
 }

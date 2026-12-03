@@ -10,7 +10,7 @@ test("loadConfig: undefined → defaults, no warnings", () => {
 	assert.deepEqual(r.cfg.context, { warn: 50, danger: 80, barWidth: 10 });
 	assert.deepEqual(r.cfg.cache, { good: 80, ok: 50 });
 	assert.deepEqual(r.cfg.tools, { maxGroups: 4 });
-	assert.deepEqual(r.cfg.tps, { enabled: true, sparkline: 12, gauge: 11 });
+	assert.deepEqual(r.cfg.tps, { enabled: true, sparkline: 12, stats: "both" });
 	assert.deepEqual(r.warnings, []);
 });
 
@@ -22,7 +22,7 @@ test("loadConfig: valid values pass through and missing keys keep defaults", () 
 		context: { warn: 60, barWidth: 6 },
 		cache: { good: 90 },
 		tools: { maxGroups: 2 },
-		tps: { sparkline: 8, gauge: 9 },
+		tps: { sparkline: 0, stats: "p95" },
 	});
 	assert.deepEqual(r.cfg, {
 		enabled: false,
@@ -31,7 +31,7 @@ test("loadConfig: valid values pass through and missing keys keep defaults", () 
 		context: { warn: 60, danger: 80, barWidth: 6 },
 		cache: { good: 90, ok: 50 },
 		tools: { maxGroups: 2 },
-		tps: { enabled: true, sparkline: 8, gauge: 9 },
+		tps: { enabled: true, sparkline: 0, stats: "p95" },
 	});
 	assert.deepEqual(r.warnings, []);
 });
@@ -42,7 +42,7 @@ test("loadConfig: wrong types and out-of-range values fall back with one warning
 		icons: "emoji",
 		context: { warn: 101, barWidth: 2.5 },
 		cache: [],
-		tps: { sparkline: 3, gauge: 99 },
+		tps: { sparkline: 25, stats: "nope" },
 		bogus: 1,
 	});
 	assert.equal(r.cfg.enabled, true);
@@ -50,7 +50,7 @@ test("loadConfig: wrong types and out-of-range values fall back with one warning
 	assert.deepEqual(r.cfg.context, { warn: 50, danger: 80, barWidth: 10 });
 	assert.deepEqual(r.cfg.cache, { good: 80, ok: 50 });
 	assert.deepEqual(r.cfg.tools, { maxGroups: 4 });
-	assert.deepEqual(r.cfg.tps, { enabled: true, sparkline: 12, gauge: 11 });
+	assert.deepEqual(r.cfg.tps, { enabled: true, sparkline: 12, stats: "both" });
 	assert.equal(r.warnings.length, 7);
 	assert.ok(r.warnings.some((w) => w.includes("piPrism.icons")));
 	assert.ok(r.warnings.some((w) => w.includes("piPrism.cache")));
@@ -98,4 +98,18 @@ test("loadConfig: inverted threshold pairs fall back to the default pair with a 
 		"piPrism.cache: good (50) is below ok (80); using 80 / 50",
 	]);
 	assert.deepEqual(loadConfig({ context: { warn: 80, danger: 80 }, cache: { good: 50, ok: 50 } }).warnings, []);
+});
+
+test("loadConfig: tps.sparkline accepts 0 (no bars) and rejects 25; tps.stats falls back to both", () => {
+	assert.deepEqual(loadConfig({ tps: { sparkline: 0, stats: "none" } }).cfg.tps, {
+		enabled: true,
+		sparkline: 0,
+		stats: "none",
+	});
+	const r = loadConfig({ tps: { sparkline: 25, stats: "avg" } });
+	assert.deepEqual(r.cfg.tps, DEFAULTS.tps);
+	assert.deepEqual(r.warnings, [
+		"piPrism.tps.sparkline: expected an integer 0–24, got 25; using 12",
+		'piPrism.tps.stats: expected "both" or "mu" or "p95" or "none", got "avg"; using "both"',
+	]);
 });

@@ -6,7 +6,7 @@ import { PrismCard } from "../src/card.ts";
 import { GIT_POLL_MS } from "../src/git.ts";
 import { blocksOf, cellsOf, coveredCells } from "./support/cells.ts";
 import { harness, LEAD, rowStarting, rowWith } from "./support/harness.ts";
-import { ARROW, CTX, DIR, GIT, MODEL, plain, RUN, TOOLS } from "./support/theme.ts";
+import { ARROW, ARROW_L, CTX, DIR, GIT, MODEL, plain, RUN, TOOLS } from "./support/theme.ts";
 
 /** One assistant message starts streaming now; `chars` of text arrive 1 s later. */
 const stream = (h: ReturnType<typeof harness>, t: TestContext, chars = 400): void => {
@@ -157,7 +157,10 @@ test("wiring: a run drives rows, timers and status end to end", (t: TestContext)
 	const before = h.renders.n;
 	h.tick(200);
 	assert.equal(h.renders.n, before + 1);
-	assert.match(rowWith(h.rows(), /tps/), / ◐ 5\.0s · turns 2 · . ▕███████████▏ 100 tps$/);
+	assert.match(
+		rowWith(h.rows(), /tps/),
+		new RegExp(` ◐ 5\\.0s · turns 2 ${ARROW_L} . ···········▄ 100 tps · μ  -- · p95  -- ${ARROW}$`),
+	);
 	// Message end records the sample (400 chars ≈ 100 tokens in 2 s) and stops the spinner timer.
 	t.mock.timers.tick(1000);
 	h.fire("message_end", { message: { role: "assistant", usage: { output: 100 } } });
@@ -165,8 +168,10 @@ test("wiring: a run drives rows, timers and status end to end", (t: TestContext)
 		[...h.intervals.values()].map((i) => i.ms),
 		[GIT_POLL_MS, 1000],
 	);
-	const spark = "···········▄"; // one sample: padded to the sparkline width
-	assert.equal(rowWith(h.rows(), /μ/), `${LEAD}${RUN}  ◐ 6.0s · turns 2 · ${spark} 50 tps · μ 50 · p95 50`);
+	assert.equal(
+		rowWith(h.rows(), /μ/),
+		`${LEAD}${RUN}  ◐ 6.0s · turns 2 ${ARROW_L} ⣿ ···········▄  50 tps · μ  50 · p95  50 ${ARROW}`,
+	);
 	t.mock.timers.tick(2000);
 	h.fire("tool_execution_end", { toolCallId: "t1", toolName: "bash", result: "", isError: false });
 	assert.equal(rowWith(h.rows(), /bash/), `${LEAD}${TOOLS}  ✓ bash ×1`);
@@ -174,7 +179,7 @@ test("wiring: a run drives rows, timers and status end to end", (t: TestContext)
 	assert.equal(h.intervals.size, 1, "the run's timers are gone; the footer's poll stays");
 	assert.equal(
 		rowStarting(h.rows(), `${LEAD}${RUN}`),
-		`${LEAD}${RUN}  ✓ 8.0s · turns 2 · ${spark} 50 tps · μ 50 · p95 50`,
+		`${LEAD}${RUN}  ✓ 8.0s · turns 2 ${ARROW_L} ⣿ ···········▄  50 tps · μ  50 · p95  50 ${ARROW}`,
 	);
 	// The next run starts clean (tools and turns reset; session-wide tps statistics stay); an aborted one ends as ✗.
 	h.fire("agent_start");
@@ -183,7 +188,10 @@ test("wiring: a run drives rows, timers and status end to end", (t: TestContext)
 		false,
 	);
 	h.fire("agent_end", { messages: [{ role: "assistant", stopReason: "aborted" }] });
-	assert.equal(rowStarting(h.rows(), `${LEAD}${RUN}`), `${LEAD}${RUN}  ✗ 0.0s · ${spark} 50 tps · μ 50 · p95 50`);
+	assert.equal(
+		rowStarting(h.rows(), `${LEAD}${RUN}`),
+		`${LEAD}${RUN}  ✗ 0.0s ${ARROW_L} ⣿ ···········▄  50 tps · μ  50 · p95  50 ${ARROW}`,
+	);
 });
 
 test("wiring: timers resume after a mid-run /prism off then on", async () => {
@@ -211,10 +219,10 @@ test("wiring: /prism reload re-reads settings; unknown arguments print usage; no
 	await h.prism()("reload", h.ctx);
 	assert.ok(h.rows()[0]!.includes("\x1b[48;"));
 	assert.deepEqual(h.toasts.at(-1), ["prism reloaded", "info"]);
-	settings = { piPrism: { enabled: false, tps: { gauge: 1 } } };
+	settings = { piPrism: { enabled: false, tps: { stats: "avg" } } };
 	await h.prism()("reload", h.ctx);
 	assert.equal(h.footer(), undefined);
-	assert.ok(h.toasts.at(-1)![0]!.includes("piPrism.tps.gauge"));
+	assert.ok(h.toasts.at(-1)![0]!.includes("piPrism.tps.stats"));
 	await h.prism()("on", h.ctx);
 	assert.ok(h.footer());
 	await h.prism()("bogus", h.ctx);
@@ -362,9 +370,15 @@ test("wiring: /prism reload mid-stream keeps the spinner timer, and the sampler 
 	);
 	t.mock.timers.tick(1000);
 	endMessage(h, 100);
-	assert.equal(rowWith(h.rows(), /μ/), `${LEAD}${RUN}  ◐ 2.0s · ···········▄ 100 tps · μ 100 · p95 100`);
+	assert.equal(
+		rowWith(h.rows(), /μ/),
+		`${LEAD}${RUN}  ◐ 2.0s ${ARROW_L} ⣿ ···········▄ 100 tps · μ 100 · p95 100 ${ARROW}`,
+	);
 	await h.prism()("reload", h.ctx);
-	assert.equal(rowWith(h.rows(), /μ/), `${LEAD}${RUN}  ◐ 2.0s · ···········▄ 100 tps · μ 100 · p95 100`);
+	assert.equal(
+		rowWith(h.rows(), /μ/),
+		`${LEAD}${RUN}  ◐ 2.0s ${ARROW_L} ⣿ ···········▄ 100 tps · μ 100 · p95 100 ${ARROW}`,
+	);
 });
 
 test("wiring: a message that ends aborted or in error is not sampled; its spinner stops either way", (t: TestContext) => {

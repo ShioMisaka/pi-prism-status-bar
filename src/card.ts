@@ -61,7 +61,7 @@ export class PrismCard implements Component, Focusable {
 			label("tools", `maxGroups ${this.cfg.tools.maxGroups}`),
 			label(
 				"tps",
-				`${onOff(this.cfg.tps.enabled)} · sparkline ${this.cfg.tps.sparkline} · gauge ${this.cfg.tps.gauge}`,
+				`${onOff(this.cfg.tps.enabled)} · sparkline ${this.cfg.tps.sparkline} · stats ${this.cfg.tps.stats}`,
 			),
 			frame(""),
 			frame(` ${th.fg("muted", "Speed tiers")}`),

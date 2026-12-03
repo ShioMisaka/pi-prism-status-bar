@@ -6,9 +6,9 @@ import type { Config } from "./config.ts";
 import type { GitReader } from "./git.ts";
 import { row1 } from "./rows/row1.ts";
 import { row2 } from "./rows/row2.ts";
-import { row3 } from "./rows/row3.ts";
+import { row3, row3Sep } from "./rows/row3.ts";
 import type { RunState } from "./rows/state.ts";
-import { closed, type Row, renderRows, type Seg } from "./segments.ts";
+import { closed, type Join, type Row, renderRows, type Seg } from "./segments.ts";
 import type { SessStats } from "./session.ts";
 import { cleanName } from "./text.ts";
 import { topThinkingLevel } from "./thinking.ts";
@@ -58,7 +58,7 @@ export function footerLines(width: number, d: FooterInput, now: number): string[
 			d.host.theme,
 		);
 		// Under blocks, row 1's first cell is the model block's padding; the rows below start there too, so every icon sits in one column.
-		const below = (segs: Seg[], sep: string): Row => ({ segs, sep, ...(identity.tail ? { lead: " " } : {}) });
+		const below = (segs: Seg[], sep: Join): Row => ({ segs, sep, ...(identity.tail ? { lead: " " } : {}) });
 		return renderRows(
 			[
 				identity,
@@ -76,7 +76,7 @@ export function footerLines(width: number, d: FooterInput, now: number): string[
 						now,
 						d.spin,
 					),
-					" · ",
+					row3Sep,
 				),
 			],
 			width,
