@@ -53,35 +53,66 @@ export type Join = string | ((left: Seg, right: Seg) => string);
  * Joins segments, dropping or shortening the lowest-priority non-sticky segment until the line and the
  * optional `tail` fit `width`. Ties drop the rightmost. Only sticky segments left → truncate.
  * Zero-width segments are dropped: they could only leave a stray separator behind.
+ * The optional `right` group anchors at the right edge: both groups shed in one drop order (ties go to the
+ * right group) and the gap between them takes the leftover columns, one cell at least; with no right group
+ * the line is left unfilled, as before.
  */
-export function fit(segs: readonly Seg[], width: number, sep: Join = " ", tail?: (last: Seg) => string): string {
+export function fit(
+	segs: readonly Seg[],
+	width: number,
+	sep: Join = " ",
+	tail?: (last: Seg) => string,
+	right: readonly Seg[] = [],
+): string {
 	const list = segs.filter((s) => s.w > 0);
+	const rt = right.filter((s) => s.w > 0);
 	const between = (l: Seg[], i: number): string => (typeof sep === "function" ? sep(l[i - 1]!, l[i]!) : sep);
 	const end = (l: Seg[]): string => (tail && l.length > 0 ? tail(l.at(-1)!) : "");
 	const widthOf = (l: Seg[]): number =>
 		l.reduce((a, s, i) => a + s.w + (i > 0 ? visibleWidth(between(l, i)) : 0), visibleWidth(end(l)));
-	for (let guard = 0; guard < 64 && list.length > 0 && widthOf(list) > width; guard++) {
+	const widthR = (): number => rt.reduce((a, s, i) => a + s.w + (i > 0 ? visibleWidth(between(rt, i)) : 0), 0);
+	const at = (i: number): Seg => (i < list.length ? list[i]! : rt[i - list.length]!);
+	const minGap = (): number => (list.length > 0 && rt.length > 0 ? 1 : 0);
+	for (let guard = 0; guard < 64 && list.length > 0 && widthOf(list) + minGap() + widthR() > width; guard++) {
 		let idx = -1;
-		for (let i = 0; i < list.length; i++) {
-			const s = list[i]!;
+		for (let i = 0; i < list.length + rt.length; i++) {
+			const s = at(i);
 			if (s.sticky) continue;
-			if (idx < 0 || s.pri <= list[idx]!.pri) idx = i;
+			if (idx < 0 || s.pri <= at(idx).pri) idx = i;
 		}
 		if (idx < 0) break;
-		const next = list[idx]!.fallback?.();
-		if (next && next.w > 0) list[idx] = next;
-		else list.splice(idx, 1);
+		const src = idx < list.length ? list : rt;
+		const i = idx < list.length ? idx : idx - list.length;
+		const next = src[i]!.fallback?.();
+		if (next && next.w > 0) src[i] = next;
+		else src.splice(i, 1);
 	}
-	if (list.length === 0) return "";
+	if (list.length === 0 && rt.length === 0) return "";
 	const line = list.map((s, i) => (i > 0 ? between(list, i) : "") + s.text).join("");
-	const full = `${line}${end(list)}`;
-	return visibleWidth(full) <= width ? full : visibleWidth(line) <= width ? line : truncateToWidth(line, width, "…");
+	const rtText = rt.map((s, i) => (i > 0 ? between(rt, i) : "") + s.text).join("");
+	if (rt.length === 0) {
+		const full = `${line}${end(list)}`;
+		return visibleWidth(full) <= width
+			? full
+			: visibleWidth(line) <= width
+				? line
+				: truncateToWidth(line, width, "…");
+	}
+	const gap = (c: string): number =>
+		Math.max(width - visibleWidth(line) - visibleWidth(c) - visibleWidth(rtText), minGap());
+	const full = `${line}${end(list)}${" ".repeat(gap(end(list)))}${rtText}`;
+	if (visibleWidth(full) <= width) return full;
+	const bare = `${line}${" ".repeat(gap(""))}${rtText}`;
+	if (visibleWidth(bare) <= width) return bare;
+	return truncateToWidth(line, width, "…");
 }
 
 /** One status line: its segments, what joins them, and (for blocks) how it ends. */
 export interface Row {
 	segs: readonly Seg[];
 	sep: Join;
+	/** Segments anchored at the right edge: the gap between them and `segs` takes the leftover columns (one at least) and both groups shed in one order. */
+	right?: readonly Seg[];
 	/** Appended after the last segment when it fits: a block's closing separator. */
 	tail?: (last: Seg) => string;
 	/** A fixed prefix before the first segment: counted against the width, never dropped. Under `blocks`, rows 2 and 3 carry one cell so their icons line up with row 1's inside its first block. */
@@ -97,7 +128,7 @@ export const closed = (line: string): string[] => (line ? [`${line}\x1b[0m`] : [
 export function renderRows(rows: readonly Row[], width: number): string[] {
 	return rows.flatMap((r) => {
 		const lead = r.lead ?? "";
-		const body = fit(r.segs, Math.max(0, width - visibleWidth(lead)), r.sep, r.tail);
+		const body = fit(r.segs, Math.max(0, width - visibleWidth(lead)), r.sep, r.tail, r.right);
 		return closed(body ? lead + body : "");
 	});
 }
