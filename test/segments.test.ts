@@ -115,7 +115,7 @@ test("fit: both groups shed in one order — lowest priority first across the ro
 });
 
 test("fit: the tail closes the left group before the gap and is given up only when nothing else can go", () => {
-	const tail = (last: Seg): string => "]";
+	const tail = (_last: Seg): string => "]";
 	const a = seg("ab", 100, { sticky: true });
 	assert.equal(fit([a], 8, " ", tail, [seg("xy", 1)]), "ab]   xy");
 	assert.equal(fit([a], 6, " ", tail, [seg("xy", 1)]), "ab] xy"); // brief said 5, but "ab] xy" is 6 wide and xy sheds at 5 per the Step-3 spec
