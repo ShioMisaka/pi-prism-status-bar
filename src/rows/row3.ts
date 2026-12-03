@@ -4,8 +4,8 @@ import { PRI, type Seg, seg } from "../segments.ts";
 import type { SessStats } from "../session.ts";
 import { fmtDuration, fmtTokens, ICONS } from "../text.ts";
 import { safeFg } from "../theme.ts";
-import { gauge, sparkline, type TpsView, tpsNum } from "../tps/index.ts";
-import { type RunState, SPIN } from "./state.ts";
+import { gauge, SPIN, sparkline, type TpsView, tpsNum } from "../tps/index.ts";
+import type { RunState } from "./state.ts";
 
 // ── Row 3: runtime ────────────────────────────────────────────────────────────
 

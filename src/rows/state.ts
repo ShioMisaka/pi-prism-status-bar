@@ -1,7 +1,5 @@
 // ── Row state ─────────────────────────────────────────────────────────────────
 
-export const SPIN = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const;
-
 export interface RunState {
 	status: "idle" | "running" | "done" | "cancelled" | "failed";
 	startMs: number;

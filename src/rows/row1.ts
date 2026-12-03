@@ -5,7 +5,7 @@ import type { Config } from "../config.ts";
 import type { GitStatus } from "../git.ts";
 import { PRI, plain, type Row, type Seg, seg } from "../segments.ts";
 import { bar, ICONS } from "../text.ts";
-import { type Brush, blockBrush, type Piece, plainBrush, powerline, tokenColor, tonal } from "../theme.ts";
+import { type Brush, blockBrush, blockLift, type Piece, plainBrush, powerline, tokenColor, tonal } from "../theme.ts";
 import { rainbow, type ThinkingLevel } from "../thinking.ts";
 
 // ── Row 1: identity ──────────────────────────────────────────────────────────
@@ -91,7 +91,7 @@ export function row1(
 ): Row {
 	const icons = ICONS[cfg.icons];
 	const surface = cfg.style === "blocks" && cfg.icons !== "ascii" ? tokenColor(theme, "toolPendingBg") : undefined;
-	const lift = theme.appearance === "dark" ? 0.035 : -0.035;
+	const lift = blockLift(theme.appearance);
 	const piece = (tint: ThemeColor, own?: Color): Piece => {
 		const fg = surface ? tokenColor(theme, tint) : undefined;
 		// A block's background: its own fixed colour when it has one, else a tint of the surface.

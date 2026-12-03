@@ -17,6 +17,7 @@ export const NF = {
 	mdClock: 0xf0954, // nf-md-clock
 	mdSigma: 0xf04a0, // nf-md-sigma
 	powerline: 0xe0b0, // nf-pl-left_hard_divider: the block separator
+	powerlineLeft: 0xe0b2, // nf-pl-right_hard_divider: a block's left cap
 } as const;
 export const glyph = (cp: number): string => String.fromCodePoint(cp);
 

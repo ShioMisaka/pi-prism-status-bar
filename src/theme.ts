@@ -1,4 +1,4 @@
-import type { Theme, ThemeColor, ThemeToken } from "@earendil-works/pi-coding-agent";
+import type { Theme, ThemeAppearance, ThemeColor, ThemeToken } from "@earendil-works/pi-coding-agent";
 import { backgroundAnsi, type Color, colorToOklch, foregroundAnsi } from "@earendil-works/pi-tui";
 import type { Seg } from "./segments.ts";
 import { glyph, NF } from "./text.ts";
@@ -28,7 +28,7 @@ export const FG_END = "\x1b[39m";
 // ── Brushes ──────────────────────────────────────────────────────────────────
 
 /**
- * How row 1 colours the pieces of a segment. A plain brush sets the foreground only. A block's brush also
+ * How row 1 and the tps meter colour the pieces of a segment. A plain brush sets the foreground only. A block's brush also
  * carries the block's background on every piece it paints (the way pi-statusline styles its parts), so
  * no piece can punch a hole in the block.
  */
@@ -75,9 +75,12 @@ export function tonal(fg: Color, surface: Color, lift: number): Color {
 	return { kind: "oklch", l: s.l + lift, c: Math.min(f.c * 0.3, 0.05), h: f.h };
 }
 
-/** The powerline separator: coloured as the block it leaves, on the block it enters (or the terminal). */
-export function powerline(theme: Theme, fg: Color, bg?: Color): string {
-	return theme.style(glyph(NF.powerline), { fg, ...(bg ? { bg } : {}) });
+/** How far a block's tint sits above the surface's lightness (OKLCH): lifted on dark themes, deepened on light ones. Row 1 and the tps meter share the recipe. */
+export const blockLift = (appearance: ThemeAppearance): number => (appearance === "dark" ? 0.035 : -0.035);
+
+/** The powerline separator: coloured as the block it leaves, on the block it enters (or the terminal). The glyph is a parameter — the right cap by default; U+E0B2 (`NF.powerlineLeft`) draws a block's left cap. */
+export function powerline(theme: Theme, fg: Color, bg?: Color, cp: number = NF.powerline): string {
+	return theme.style(glyph(cp), { fg, ...(bg ? { bg } : {}) });
 }
 
 /** One segment's painter and constructor: a brush under the segment's tint, and the block's padding when it has one. */

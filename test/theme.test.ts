@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { colorToOklch, rgbColor } from "@earendil-works/pi-tui";
-import { safeFg, tokenColor, tonal } from "../src/theme.ts";
-import { paint, T } from "./support/theme.ts";
+import { blockLift, powerline, safeFg, tokenColor, tonal } from "../src/theme.ts";
+import { ARROW, ARROW_L, paint, plain, T } from "./support/theme.ts";
 
 test("safeFg: falls back to muted when the theme lacks a token", () => {
 	assert.equal(safeFg(T, "accent", "x"), paint("accent", "x"));
@@ -28,4 +28,13 @@ test("tonal: a block keeps its tint's hue with 30 % of its chroma (capped), at t
 	// A garish tint is capped, and a near-neutral one stays near-neutral.
 	assert.equal(colorToOklch(tonal(rgbColor(255, 0, 0), surface, 0)).c, 0.05);
 	assert.ok(colorToOklch(tonal(rgbColor(222, 224, 225), surface, 0)).c < 0.01);
+});
+
+test("blockLift: dark lifts the surface, light deepens it", () => {
+	assert.equal(blockLift("dark"), 0.035);
+	assert.equal(blockLift("light"), -0.035);
+});
+test("powerline: the glyph is a parameter, the right cap by default", () => {
+	assert.equal(plain(powerline(T, rgbColor(1, 2, 3))), ARROW);
+	assert.equal(plain(powerline(T, rgbColor(1, 2, 3), undefined, 0xe0b2)), ARROW_L);
 });
