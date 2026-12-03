@@ -17,7 +17,7 @@ The agent runs the whole release but never starts one on its own, and never tags
 
 - Everything under `## [Unreleased]` in `CHANGELOG.md`. If the section is empty, say so and stop — there is nothing to release.
 - Count the entries under Added, Changed, Removed and Fixed. `Internal` does not move the version.
-- Propose the version from the current `package.json` one: any Added → minor (`0.4.0` → `0.5.0`); only Fixed → patch (`0.4.0` → `0.4.1`); a Removed, or a Changed that breaks a setting, → minor, and say why.
+- Propose the version from the current `package.json` one: any Added → minor (`0.4.0` → `0.5.0`); only Fixed → patch (`0.4.0` → `0.4.1`); a Removed, or a Changed that breaks a setting, → minor while the major is 0, major once it is 1 or more — say which and why.
 
 ## 3. Ask, then wait
 

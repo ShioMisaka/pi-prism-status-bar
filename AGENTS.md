@@ -4,12 +4,11 @@ Rules a fresh session needs before touching this repo. Everything here is someth
 
 ## Code
 
-- No `enum`, `namespace`, or parameter properties — `erasableSyntaxOnly` in tsconfig. Use a `const` object plus a union type (`TpsStatsSetting` in `src/config.ts`).
-- Relative imports carry the `.ts` extension; types come in through `import type`.
+- `erasableSyntaxOnly` is on, so an enum is a `const` object plus a union type — `TpsStatsSetting` in `src/config.ts` is the shape to copy.
 - No runtime dependencies. The package has only peer dependencies; keep it that way.
 - `!` non-null assertions and nested ternaries are allowed (Biome and pi-lens both turn those rules off). Do not refactor them away.
 - Side effects go through injection: `prism(pi, timers = SYSTEM_TIMERS, git = SYSTEM_GIT)` in `index.ts` — the real implementation is the default, tests pass fakes through `test/support/harness.ts`. A new one follows that shape.
-- `src/tps/` is a self-contained module; the rest of the code imports only from `src/tps/index.ts`.
+- Everything outside `src/tps/` imports it only through `src/tps/index.ts`; inside, it leans on the shared `theme.ts` and `text.ts` helpers.
 - Comments explain *why* — the pi quirk, the bug a line prevents, the invariant a cache keys on — in full sentences, never what the code does. `index.ts` is the model.
 
 ## Tests
@@ -28,7 +27,7 @@ Rules a fresh session needs before touching this repo. Everything here is someth
 
 ## Commits, branches, releases
 
-- `feat:` `fix:` `docs:` `test:` `refactor:` `chore:` then a present-tense sentence as the subject; long is fine. No body unless the cause is not obvious from the subject — then `Cause` / `Fix` / `Tests` paragraphs (`git show 47714ad`).
+- `feat:` `fix:` `docs:` `test:` `refactor:` `ci:` `style:` `chore:` then a present-tense sentence as the subject; long is fine. No body unless the cause is not obvious from the subject — then `Cause` / `Fix` / `Tests` paragraphs (`git show 47714ad`).
 - Everything committed is English: comments, commits, changelog, both READMEs.
 - Design docs for past work live in `docs/superpowers/specs/` — local only (`docs/` is gitignored), in Chinese. When present, read the newest before changing observable behavior.
 - During 0.x, changes land on `main` directly — no branch, no PR. Only a large new feature gets its own branch.
