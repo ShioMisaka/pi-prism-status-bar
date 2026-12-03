@@ -102,6 +102,7 @@ export function fit(
 		Math.max(width - visibleWidth(line) - visibleWidth(c) - visibleWidth(rtText), minGap());
 	const full = `${line}${end(list)}${" ".repeat(gap(end(list)))}${rtText}`;
 	if (visibleWidth(full) <= width) return full;
+	// Reached only when every right-group segment is sticky (no row does that) or the guard ran out: the loop sheds each non-sticky right segment first.
 	const bare = `${line}${" ".repeat(gap(""))}${rtText}`;
 	if (visibleWidth(bare) <= width) return bare;
 	return truncateToWidth(line, width, "…");
@@ -118,8 +119,6 @@ export interface Row {
 	/** A fixed prefix before the first segment: counted against the width, never dropped. Under `blocks`, rows 2 and 3 carry one cell so their icons line up with row 1's inside its first block. */
 	lead?: string;
 }
-
-export const plain = (segs: readonly Seg[], sep: string): Row => ({ segs, sep });
 
 /** A fitted line with every attribute it opened closed; empty lines are dropped. */
 export const closed = (line: string): string[] => (line ? [`${line}\x1b[0m`] : []);
