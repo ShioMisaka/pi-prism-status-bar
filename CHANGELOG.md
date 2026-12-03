@@ -8,6 +8,7 @@
 - `piPrism.tps.stats` (`both` / `mu` / `p95` / `none`).
 - `piPrism.tps.sparkline` accepts `0` (no bars).
 - `src/tps/` — the sampler, the tier painters and `tpsMeter` behind one facade, for reuse outside the footer.
+- README: screenshots, badges, a language switch and the git install instructions for the GitHub release; `assets/` is packed so the images render on npm too.
 
 ### Changed
 

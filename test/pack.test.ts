@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { promisify } from "node:util";
 
@@ -27,4 +27,18 @@ test("pack: the npm tarball carries index.ts, every src module, the docs and the
 		packed.filter((p) => !p.endsWith(".ts")).sort(),
 		["CHANGELOG.md", "LICENSE", "README.md", "README_zh.md", "package.json", ...assets].sort(),
 	);
+});
+
+test("pack: every image the READMEs reference is on disk and in the tarball", async () => {
+	const packed = await pack();
+	for (const readme of ["README.md", "README_zh.md"]) {
+		const refs = [...readFileSync(readme, "utf8").matchAll(/\((assets\/[^)\s]+)\)|src="(assets\/[^"\s]+)"/g)].map(
+			(m) => m[1] ?? m[2],
+		);
+		assert.ok(refs.length > 0, `${readme} references an image`);
+		for (const ref of refs) {
+			assert.ok(existsSync(ref), `${readme}: ${ref} exists`);
+			assert.ok(packed.includes(ref), `${readme}: ${ref} is packed`);
+		}
+	}
 });

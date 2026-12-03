@@ -2,21 +2,39 @@
 
 为 [pi](https://pi.dev) 编码代理打造的三行状态栏：身份、本轮工具、运行时——自带**十档速度配色的 tokens/s 仪表**。
 
-```text
-   GLM-5.4(max)  󰆼 █░░░░░░░░░ 13.8%  󰉋 .pi   main                                                 ⣿ ·········▁▄█  96 tps · μ  94 · p95 115
- 󱁤  ✓ bash ×16 · ✓ web-search-prime_web_search_prime ×1 · ✗ bash ×1 · ◐ read 3.0s
- 󰐰  ✓ 3m 24s · cache 98% · turns 13 · 󰥔 2h 32m · 󱁤 84 · 󰒠 3.9M
-```
+[![CI](https://github.com/ShioMisaka/pi-prism-status-bar/actions/workflows/ci.yml/badge.svg)](https://github.com/ShioMisaka/pi-prism-status-bar/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/ShioMisaka/pi-prism-status-bar)](https://github.com/ShioMisaka/pi-prism-status-bar/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-3ecf8e.svg)](LICENSE)
+[![Node ≥ 22.19](https://img.shields.io/badge/node-%E2%89%A5%2022.19-38bdf8.svg)](package.json)
+[![pi ≥ 1.7](https://img.shields.io/badge/pi-%E2%89%A5%201.7-2dd4bf.svg)](https://pi.dev)
+[![English](https://img.shields.io/badge/README-English-9b8cff.svg)](README.md)
 
-颜色、色块背景和大部分图标在这里显示不出来，图标名称见下表。流式生成期间迷你图常驻，只有最右一格实时跳动：`⠏ ▂▁▂▆▃▄█▆█  61 tps · μ  55 · p95  61`（首个 delta 到达前显示 `-- tps`）。
+![深色终端中的 pi-prism-status-bar，流式输出中：第 1 行是彩虹色的 GLM-5.4 (max)、4.5% 的 context 条、目录与分支，tps 仪表贴在右边缘；第 2 行是本轮的工具调用；第 3 行是运行时统计](assets/status-bar-dark.png)
+
+深色主题、色块样式、运行中。
+
+## 特性
+
+- **三行，永不折行** —— 身份、本轮工具、运行时；窄终端下每行按重要度依次丢弃。
+- **十档 tps 仪表** —— 最近一条消息的 tokens/s，流式期间实时跳动，带迷你图与全会话 μ / p95；色块底色随速度档位变化，从低速红到 Ultra 渐变。
+- **色块取自主题** —— 第 1 行以 powerline 色块绘制，色调来自主题，自动跟随明暗；`"style": "plain"` 回到纯文本。
+- **分支旁的工作区状态** —— `(+8 -8·?1)`，后台读取，在 pi 外面改文件也能看到。
+- **工具一目了然** —— 本轮调用按名称与成败分组（`✓` / `✗` / `◐` 带耗时）；运行中的工具始终显示。
+- **彩虹 thinking 等级** —— 模型支持的最高档以粗体彩虹绘制。
+- **`/prism`** —— 配置摘要、真实配色的速度分级表、最近一条消息的数字；`on` / `off` / `reload`。
+- **无需 Nerd Font** —— `"icons": "ascii"`。
 
 ## 安装
 
 ```bash
-pi install npm:pi-prism-status-bar
+pi install git:github.com/ShioMisaka/pi-prism-status-bar
 ```
 
-需要 pi ≥ 1.7（已在 1.7.0 验证）；默认图标需要 [Nerd Font](https://www.nerdfonts.com/) **v3**（或设置 `"icons": "ascii"`）。不要与其他 footer 扩展（pi-statusline、pi-footer 等）同时启用——后调用 `setFooter` 的生效。
+只想试一次、不写入设置：`pi -e git:github.com/ShioMisaka/pi-prism-status-bar`。
+
+不带 ref 的源跟随默认分支，`pi update --extensions` 会拉到新提交；想钉住某个版本，加上它的 tag：`pi install git:github.com/ShioMisaka/pi-prism-status-bar@v0.4.0`。
+
+需要 pi ≥ 1.7（已在 1.7.0 验证）、Node ≥ 22.19.0、`git` 在 `PATH` 上（安装需要，分支与工作区状态也需要）；默认图标需要 [Nerd Font](https://www.nerdfonts.com/) **v3**（或设置 `"icons": "ascii"`）。不要与其他 footer 扩展（pi-statusline、pi-footer 等）同时启用——后调用 `setFooter` 的生效。
 
 ## 显示内容
 
@@ -101,6 +119,25 @@ pi install npm:pi-prism-status-bar
 - `/prism on` / `/prism off` — 显示 / 恢复 pi 原生 footer（仅当前会话，不写回设置）
 - `/prism reload` — 重新读取设置（测速历史与在途测量都保留）
 
+<img src="assets/prism-card.png" alt="/prism 卡片：配置摘要、真实配色的十档速度分级表、最近一条消息的 tps / μ / p95" width="360">
+
+## 更新与卸载
+
+```bash
+pi update --extensions   # 对齐到配置的 ref：main，或你钉住的 tag
+pi remove git:github.com/ShioMisaka/pi-prism-status-bar
+```
+
+更新后 pi 会把 CHANGELOG 里比你上次看到的版本更新的条目列在 "Extension Updates" 下。
+
+## 常见问题
+
+- **图标显示成方块** —— 终端字体缺这些字形。安装 Nerd Font v3 并在终端里选中它，或设置 `"icons": "ascii"`。
+- **footer 不见了，或者被别的状态栏顶掉** —— 另一个 footer 扩展也在调 `setFooter`，后调用的生效。`pi list` 查看已装包，`pi remove <source>` 卸掉一个；`/prism on` 可在当前会话恢复。
+- **没有分支或工作区状态** —— 当前目录不在 git 仓库里、`git` 不在 `PATH` 上，或调用失败；未知的项不显示，不会显示成 0。
+- **显示 `-- tps`** —— 会话的首个 delta 还没到，或 `tps.enabled` 为 `false`。
+- **改了设置不生效** —— 运行 `/prism reload` 或重启 pi；非法值回退默认，并合并成一条警告提示。
+
 ## tps 测量方式
 
 按每条 assistant 消息、从**首个 delta 到达**起算（排除首 token 延迟），流式期间 text / thinking / tool-call 增量按 `chars / 4` 估算，消息结束时用 provider 的 `usage.output` 校正；短于 0.1 秒的消息不采样；以中止（Esc）或出错收尾的消息同样不采样——其 token 数只是 `chars / 4` 的估算，并非 provider 的真实计数，数字回到上一条完成样本的读数。数字为最近一条消息的 tps，流式中实时跳动，消息结束后定格在它的最终值；`μ` 与 `p95` 为全会话。
@@ -122,6 +159,27 @@ npm test        # 单元测试 + 事件接线测试
 - `block` — 档位着色的 powerline 色块（主题有底色 token 时）
 - `numWidth` — 数字右对齐宽度（`0` = 不对齐）
 
+## 贡献
+
+欢迎提 issue 和 PR。本地开发：
+
+```bash
+npm ci
+npm run lint   # Biome，tab 缩进
+npm run check  # 类型检查
+npm test
+```
+
+用户可见的改动，请在 CHANGELOG 的 `Unreleased` 下加一行。提交贡献即表示你同意这些贡献以 MIT License 授权。
+
+## 更新日志
+
+见 [CHANGELOG.md](CHANGELOG.md) 与 [GitHub Releases](https://github.com/ShioMisaka/pi-prism-status-bar/releases)。
+
+## 致谢
+
+tps 算法参考 [vskrch/pi-tps-meter](https://github.com/vskrch/pi-tps-meter)（MIT）。基于 [pi](https://pi.dev) 的扩展 API 构建。
+
 ## 许可
 
-MIT。tps 算法参考 [vskrch/pi-tps-meter](https://github.com/vskrch/pi-tps-meter)（MIT）。
+MIT © ShioMisaka，见 [LICENSE](LICENSE)。

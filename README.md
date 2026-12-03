@@ -2,21 +2,39 @@
 
 A three-row status bar for the [pi](https://pi.dev) coding agent: identity, this run's tools, and runtime stats — with a self-measured **tokens-per-second meter colored across ten speed tiers**.
 
-```text
-   GLM-5.4(max)  󰆼 █░░░░░░░░░ 13.8%  󰉋 .pi   main                                                 ⣿ ·········▁▄█  96 tps · μ  94 · p95 115
- 󱁤  ✓ bash ×16 · ✓ web-search-prime_web_search_prime ×1 · ✗ bash ×1 · ◐ read 3.0s
- 󰐰  ✓ 3m 24s · cache 98% · turns 13 · 󰥔 2h 32m · 󱁤 84 · 󰒠 3.9M
-```
+[![CI](https://github.com/ShioMisaka/pi-prism-status-bar/actions/workflows/ci.yml/badge.svg)](https://github.com/ShioMisaka/pi-prism-status-bar/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/ShioMisaka/pi-prism-status-bar)](https://github.com/ShioMisaka/pi-prism-status-bar/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-3ecf8e.svg)](LICENSE)
+[![Node ≥ 22.19](https://img.shields.io/badge/node-%E2%89%A5%2022.19-38bdf8.svg)](package.json)
+[![pi ≥ 1.7](https://img.shields.io/badge/pi-%E2%89%A5%201.7-2dd4bf.svg)](https://pi.dev)
+[![简体中文](https://img.shields.io/badge/README-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-9b8cff.svg)](README_zh.md)
 
-Colors, block backgrounds and most icons do not show here; the icon names are listed below. While a reply streams the sparkline stays and only its last cell is live: `⠏ ▂▁▂▆▃▄█▆█  61 tps · μ  55 · p95  61` (`-- tps` until the first delta arrives).
+![pi-prism-status-bar in a dark terminal while a reply streams: row 1 carries GLM-5.4 (max) in rainbow, the context bar at 4.5%, the directory and branch, and the tps meter at the right edge; row 2 lists this run's tool calls; row 3 the runtime stats](assets/status-bar-dark.png)
+
+Dark theme, blocks style, mid-run.
+
+## Features
+
+- **Three rows, nothing wraps** — identity, this run's tools, runtime stats. On a narrow terminal each row drops its least important segments first.
+- **Ten-tier tps meter** — the latest message's tokens/s, live while it streams, with a sparkline and session-wide μ / p95; the block's tint follows the speed tier, from Slow red to the Ultra gradient.
+- **Blocks tinted from the theme** — row 1 is drawn as powerline blocks whose tints come from the theme, so they follow light and dark themes; `"style": "plain"` for text only.
+- **Working-tree status next to the branch** — `(+8 -8·?1)`, read in the background so edits made outside pi show up too.
+- **Tools at a glance** — this run's calls grouped by name and outcome (`✓` / `✗` / `◐` with elapsed); running tools are always listed.
+- **Rainbow thinking level** — the model's highest level, drawn as a bold rainbow.
+- **`/prism`** — a card with the config, the speed tiers in their real colors and the latest message's numbers; `on` / `off` / `reload`.
+- **No Nerd Font needed** — `"icons": "ascii"`.
 
 ## Install
 
 ```bash
-pi install npm:pi-prism-status-bar
+pi install git:github.com/ShioMisaka/pi-prism-status-bar
 ```
 
-Requires pi ≥ 1.7 (verified on 1.7.0) and a [Nerd Font](https://www.nerdfonts.com/) **v3** for the default icons (or set `"icons": "ascii"`). Do not enable another footer extension at the same time (pi-statusline, pi-footer, …) — the last one to call `setFooter` wins.
+To try it for one session without saving it: `pi -e git:github.com/ShioMisaka/pi-prism-status-bar`.
+
+The source follows the default branch, so `pi update --extensions` picks up new commits; to pin a release, add its tag: `pi install git:github.com/ShioMisaka/pi-prism-status-bar@v0.4.0`.
+
+Requires pi ≥ 1.7 (verified on 1.7.0) on Node ≥ 22.19.0, `git` on `PATH` (to install, and for the branch and working-tree segments), and a [Nerd Font](https://www.nerdfonts.com/) **v3** for the default icons (or set `"icons": "ascii"`). Do not enable another footer extension at the same time (pi-statusline, pi-footer, …) — the last one to call `setFooter` wins.
 
 ## What it shows
 
@@ -101,6 +119,25 @@ Settings live under `piPrism` in `~/.pi/agent/settings.json` (or a project `.pi/
 - `/prism on` / `/prism off` — show / restore pi's footer (current session only; not written back to settings)
 - `/prism reload` — re-read settings (the tps history and a measurement in flight are both kept)
 
+<img src="assets/prism-card.png" alt="The /prism card: the config summary, the ten speed tiers in their real colors, and the latest message's tps, μ and p95" width="360">
+
+## Update and uninstall
+
+```bash
+pi update --extensions   # reconcile to the ref: main, or the tag you pinned
+pi remove git:github.com/ShioMisaka/pi-prism-status-bar
+```
+
+After an update pi lists the changelog entries newer than the version you last saw under "Extension Updates".
+
+## Troubleshooting
+
+- **Icons show as boxes** — the terminal font lacks the glyphs. Install a Nerd Font v3 and select it, or set `"icons": "ascii"`.
+- **The footer is missing, or another status bar wins** — another footer extension also calls `setFooter`; the last one wins. `pi list` shows the packages, `pi remove <source>` drops one, `/prism on` brings this one back for the current session.
+- **No branch or working-tree status** — the directory is not inside a git repository, `git` is not on `PATH`, or the call failed; unknown counts are left out rather than shown as zero.
+- **`-- tps`** — the session's first delta has not arrived yet, or `tps.enabled` is `false`.
+- **Settings changes do not apply** — run `/prism reload` or restart pi; invalid values fall back to the default with a single warning notification.
+
 ## How tps is measured
 
 Per assistant message, from the **first streamed delta** (so time-to-first-token does not count), text, thinking and tool-call deltas are counted as `chars / 4` tokens while streaming, and the provider's `usage.output` replaces the estimate when the message ends. Messages shorter than 0.1 s are not sampled. A message that ends aborted (Esc) or in error is not sampled either — its token count would be a `chars / 4` guess, not the provider's — and the number falls back to the previous completed sample. The number is the latest message's tps, live while it streams and frozen at its final value once it ends; `μ` and `p95` are session-wide.
@@ -122,6 +159,27 @@ npm test        # unit + wiring tests
 - `block` — a tier-tinted powerline block (when the theme has the surface color)
 - `numWidth` — right-align width for the numbers (`0` = none)
 
+## Contributing
+
+Issues and pull requests are welcome. To work on it:
+
+```bash
+npm ci
+npm run lint   # Biome, tabs
+npm run check  # type-check
+npm test
+```
+
+Add a line under `Unreleased` in the changelog for anything a user can see. By contributing you agree that your contributions are licensed under the MIT License.
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md) and the [GitHub releases](https://github.com/ShioMisaka/pi-prism-status-bar/releases).
+
+## Acknowledgements
+
+The tokens-per-second algorithm follows [vskrch/pi-tps-meter](https://github.com/vskrch/pi-tps-meter) (MIT). Built on [pi](https://pi.dev)'s extension API.
+
 ## License
 
-MIT. The tokens-per-second algorithm follows [vskrch/pi-tps-meter](https://github.com/vskrch/pi-tps-meter) (MIT).
+MIT © ShioMisaka — see [LICENSE](LICENSE).
