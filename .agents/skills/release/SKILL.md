@@ -42,7 +42,15 @@ Then stop. Do nothing else until the user says yes to that version. If they chan
 
 ## 5. Wait for CI, then tag
 
-- `gh run watch`. Do not tag before the run on `main` is green.
+- Watch the run on this exact commit and let the exit code carry the verdict. A bare `gh run watch` has no run ID outside a TTY and exits 0 on a red run:
+
+  ```bash
+  sha=$(git rev-parse HEAD)
+  until id=$(gh run list --branch main --limit 5 --json databaseId,headSha --jq ".[] | select(.headSha==\"$sha\") | .databaseId"); [ -n "$id" ]; do sleep 5; done
+  gh run watch "$id" --exit-status
+  ```
+
+  If it exits non-zero, stop: a red `main` is not released. Do not tag before this passes.
 - `git tag -a vX.Y.Z -m "vX.Y.Z"` and `git push origin vX.Y.Z`. A plain `git push` does not upload tags.
 
 ## 6. Publish
