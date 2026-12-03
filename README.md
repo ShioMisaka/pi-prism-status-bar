@@ -119,7 +119,7 @@ Settings live under `piPrism` in `~/.pi/agent/settings.json` (or a project `.pi/
 - `/prism on` / `/prism off` — show / restore pi's footer (current session only; not written back to settings)
 - `/prism reload` — re-read settings (the tps history and a measurement in flight are both kept)
 
-<img src="assets/prism-card.png" alt="The /prism card: the config summary, the ten speed tiers in their real colors, and the latest message's tps, μ and p95" width="360">
+<img src="assets/prism-card.png" alt="The /prism card: the config summary, the ten speed tiers in their real colors, and the latest message's numbers (no samples yet in this shot)" width="360">
 
 ## Update and uninstall
 
@@ -135,7 +135,7 @@ After an update pi lists the changelog entries newer than the version you last s
 - **Icons show as boxes** — the terminal font lacks the glyphs. Install a Nerd Font v3 and select it, or set `"icons": "ascii"`.
 - **The footer is missing, or another status bar wins** — another footer extension also calls `setFooter`; the last one wins. `pi list` shows the packages, `pi remove <source>` drops one, `/prism on` brings this one back for the current session.
 - **No branch or working-tree status** — the directory is not inside a git repository, `git` is not on `PATH`, or the call failed; unknown counts are left out rather than shown as zero.
-- **`-- tps`** — the session's first delta has not arrived yet, or `tps.enabled` is `false`.
+- **`-- tps`** — the session's first delta has not arrived yet. If the whole meter is missing, `tps.enabled` is `false`.
 - **Settings changes do not apply** — run `/prism reload` or restart pi; invalid values fall back to the default with a single warning notification.
 
 ## How tps is measured

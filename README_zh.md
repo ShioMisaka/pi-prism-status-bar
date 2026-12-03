@@ -119,7 +119,7 @@ pi install git:github.com/ShioMisaka/pi-prism-status-bar
 - `/prism on` / `/prism off` — 显示 / 恢复 pi 原生 footer（仅当前会话，不写回设置）
 - `/prism reload` — 重新读取设置（测速历史与在途测量都保留）
 
-<img src="assets/prism-card.png" alt="/prism 卡片：配置摘要、真实配色的十档速度分级表、最近一条消息的 tps / μ / p95" width="360">
+<img src="assets/prism-card.png" alt="/prism 卡片：配置摘要、真实配色的十档速度分级表、最近一条消息的数字（此截图里尚无样本）" width="360">
 
 ## 更新与卸载
 
@@ -135,7 +135,7 @@ pi remove git:github.com/ShioMisaka/pi-prism-status-bar
 - **图标显示成方块** —— 终端字体缺这些字形。安装 Nerd Font v3 并在终端里选中它，或设置 `"icons": "ascii"`。
 - **footer 不见了，或者被别的状态栏顶掉** —— 另一个 footer 扩展也在调 `setFooter`，后调用的生效。`pi list` 查看已装包，`pi remove <source>` 卸掉一个；`/prism on` 可在当前会话恢复。
 - **没有分支或工作区状态** —— 当前目录不在 git 仓库里、`git` 不在 `PATH` 上，或调用失败；未知的项不显示，不会显示成 0。
-- **显示 `-- tps`** —— 会话的首个 delta 还没到，或 `tps.enabled` 为 `false`。
+- **显示 `-- tps`** —— 会话的首个 delta 还没到。若整个仪表都不见，则是 `tps.enabled` 为 `false`。
 - **改了设置不生效** —— 运行 `/prism reload` 或重启 pi；非法值回退默认，并合并成一条警告提示。
 
 ## tps 测量方式
