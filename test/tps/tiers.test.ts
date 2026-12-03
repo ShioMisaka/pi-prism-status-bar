@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { rgbColor } from "@earendil-works/pi-tui";
 import { fmtTps, gradient, paintTps, TIERS, tierAnsi, tierOf, tpsNum } from "../../src/tps/tiers.ts";
 import { mockTheme, plain, rgb, T } from "../support/theme.ts";
+
+const BG = rgbColor(1, 2, 3);
 
 test("tierOf: ten tiers with the spec's boundaries", () => {
 	const ids = [
@@ -67,11 +70,8 @@ test("fmtTps / tpsNum", () => {
 
 test("gradient: endpoints are the exact stop colors and the middle is the blended stop", () => {
 	// dark stops #60a5fa → #a78bfa → #c084fc
-	assert.equal(
-		gradient("abc", "dark"),
-		"\x1b[38;2;96;165;250ma\x1b[38;2;167;139;250mb\x1b[38;2;192;132;252mc\x1b[39m",
-	);
-	assert.equal(gradient("", "dark"), "");
+	assert.equal(gradient("abc", T), "\x1b[38;2;96;165;250ma\x1b[38;2;167;139;250mb\x1b[38;2;192;132;252mc\x1b[39m");
+	assert.equal(gradient("", T), "");
 });
 
 test("paintTps: empty text is empty; tierOf maps non-finite input to the slowest tier", () => {
@@ -79,4 +79,35 @@ test("paintTps: empty text is empty; tierOf maps non-finite input to the slowest
 	assert.equal(paintTps("", 2500, T), "");
 	assert.equal(tierOf(Number.NaN).id, "slow");
 	assert.equal(tierOf(Number.POSITIVE_INFINITY).id, "slow");
+});
+
+test("paintTps with a bg: the tier colour unchanged, the piece opens and closes its own background", () => {
+	assert.equal(paintTps("hi", 45, T, BG), "\x1b[38;2;245;185;68m\x1b[48;2;1;2;3mhi\x1b[49m\x1b[39m");
+	assert.equal(paintTps("", 45, T, BG), "");
+	const q = paintTps("hi", 45, mockTheme("dark", "256color"), BG);
+	assert.ok(q.startsWith("\x1b[38;5;") && q.includes("\x1b[48;5;") && q.endsWith("\x1b[49m\x1b[39m"));
+});
+
+test("gradient with a bg: still one piece per character, each on the background; light stops unchanged", () => {
+	const piece = (r: number, g: number, b: number, ch: string): string =>
+		`\x1b[38;2;${r};${g};${b}m\x1b[48;2;1;2;3m${ch}\x1b[49m\x1b[39m`;
+	assert.equal(
+		gradient("abc", T, BG),
+		piece(96, 165, 250, "a") + piece(167, 139, 250, "b") + piece(192, 132, 252, "c"),
+	);
+	assert.equal(
+		gradient("x", mockTheme("light"), BG),
+		piece(103, 70, 210, "x"),
+		"a single character takes the middle stop",
+	);
+	assert.equal(gradient("", T, BG), "");
+	assert.equal(paintTps("x", 2500, mockTheme("light"), BG), piece(103, 70, 210, "x"), "ultra on a bg is the gradient");
+});
+
+test("tpsNum: width right-aligns the number before the ultra mark; width 0 is the old output", () => {
+	assert.equal(tpsNum(54, T, undefined, 3), "\x1b[38;2;245;185;68m 54\x1b[39m");
+	assert.equal(plain(tpsNum(9.5, T, undefined, 3)), "9.5");
+	assert.equal(plain(tpsNum(7.26, T, undefined, 4)), " 7.3");
+	assert.equal(plain(tpsNum(2500, T, undefined, 3)), "2500✦");
+	assert.equal(tpsNum(100, T, undefined, 0), tpsNum(100, T));
 });

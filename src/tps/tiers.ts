@@ -43,6 +43,19 @@ export function tierOf(tps: number): Tier {
 	return found;
 }
 
+const tierColors = new Map<string, Color>();
+
+/** The tier's hex resolved to a `Color` for an appearance (cached per `(tier, appearance)`). */
+export function tierColor(tier: Tier, appearance: ThemeAppearance): Color {
+	const key = `${tier.id}|${appearance}`;
+	let color = tierColors.get(key);
+	if (!color) {
+		color = parseColor(appearance === "light" ? tier.light : tier.dark);
+		tierColors.set(key, color);
+	}
+	return color;
+}
+
 const sgrCache = new Map<string, string>();
 
 /** Opening SGR for a tier in the theme's appearance and color mode (cached per `(tier, appearance, mode)`). */
@@ -52,7 +65,7 @@ export function tierAnsi(tier: Tier, theme: Theme): string {
 	const key = `${tier.id}|${appearance}|${mode}`;
 	let sgr = sgrCache.get(key);
 	if (!sgr) {
-		sgr = foregroundAnsi(parseColor(appearance === "light" ? tier.light : tier.dark), mode);
+		sgr = foregroundAnsi(tierColor(tier, appearance), mode);
 		sgrCache.set(key, sgr);
 	}
 	return sgr;
@@ -68,28 +81,36 @@ function ultraStops(appearance: ThemeAppearance): Color[] {
 	return stops;
 }
 
-/** Per-character three-stop gradient in OKLCH (truecolor only; callers fall back to `tierAnsi` otherwise). */
-export function gradient(text: string, appearance: ThemeAppearance): string {
-	const [a, b, c] = ultraStops(appearance);
+/** Per-character three-stop gradient in OKLCH (truecolor only; callers fall back to `tierAnsi` otherwise). With `bg`, each character is its own piece that opens and closes the background. */
+export function gradient(text: string, theme: Theme, bg?: Color): string {
+	const [a, b, c] = ultraStops(theme.appearance);
 	const chars = [...text];
 	const n = chars.length;
 	if (n === 0) return "";
-	if (n === 1) return `${foregroundAnsi(b, "truecolor")}${text}${FG_END}`;
+	const piece =
+		bg === undefined
+			? (color: Color, ch: string): string => `${foregroundAnsi(color, "truecolor")}${ch}`
+			: (color: Color, ch: string): string => theme.style(ch, { fg: color, bg });
+	if (n === 1) return piece(b, text) + (bg === undefined ? FG_END : "");
 	let out = "";
 	for (let i = 0; i < n; i++) {
 		const t = i / (n - 1);
 		const color = t < 0.5 ? mixColors(a, b, t * 2, "oklch") : mixColors(b, c, (t - 0.5) * 2, "oklch");
-		out += `${foregroundAnsi(color, "truecolor")}${chars[i]}`;
+		out += piece(color, chars[i]);
 	}
-	return out + FG_END;
+	return out + (bg === undefined ? FG_END : "");
 }
 
-/** Colors `text` by speed: flat tier color, or the ultra gradient when the terminal is truecolor. Empty text → empty string. */
-export function paintTps(text: string, tps: number, theme: Theme): string {
+/** Colors `text` by speed: flat tier color, or the ultra gradient when the terminal is truecolor. Empty text → empty string. With `bg`, the piece opens and closes its own background. */
+export function paintTps(text: string, tps: number, theme: Theme, bg?: Color): string {
 	if (text === "") return "";
 	const tier = tierOf(tps);
-	if (tier.id === "ultra" && theme.getColorMode() === "truecolor") return gradient(text, theme.appearance);
-	return `${tierAnsi(tier, theme)}${text}${FG_END}`;
+	if (bg === undefined) {
+		if (tier.id === "ultra" && theme.getColorMode() === "truecolor") return gradient(text, theme);
+		return `${tierAnsi(tier, theme)}${text}${FG_END}`;
+	}
+	if (tier.id === "ultra" && theme.getColorMode() === "truecolor") return gradient(text, theme, bg);
+	return theme.style(text, { fg: tierColor(tier, theme.appearance), bg });
 }
 
 /** `< 10` keeps one decimal; otherwise a rounded integer. */
@@ -97,7 +118,7 @@ export function fmtTps(v: number): string {
 	return v < 10 ? v.toFixed(1) : String(Math.round(v));
 }
 
-/** A colored tps number, with the `✦` marker on the ultra tier. */
-export function tpsNum(v: number, theme: Theme): string {
-	return paintTps(`${fmtTps(v)}${tierOf(v).id === "ultra" ? "✦" : ""}`, v, theme);
+/** A colored tps number, with the `✦` marker on the ultra tier; `width` right-aligns the digits (inside the colored piece). */
+export function tpsNum(v: number, theme: Theme, bg?: Color, width = 0): string {
+	return paintTps(`${fmtTps(v).padStart(width)}${tierOf(v).id === "ultra" ? "✦" : ""}`, v, theme, bg);
 }
