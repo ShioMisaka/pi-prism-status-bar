@@ -105,7 +105,7 @@ Settings live under `piPrism` in `~/.pi/agent/settings.json` (or a project `.pi/
 
 Per assistant message, from the **first streamed delta** (so time-to-first-token does not count), text, thinking and tool-call deltas are counted as `chars / 4` tokens while streaming, and the provider's `usage.output` replaces the estimate when the message ends. Messages shorter than 0.1 s are not sampled. A message that ends aborted (Esc) or in error is not sampled either — its token count would be a `chars / 4` guess, not the provider's — and the number falls back to the previous completed sample. The number is the latest message's tps, live while it streams and frozen at its final value once it ends; `μ` and `p95` are session-wide.
 
-The tps segment is a block tinted from the theme like row 1's, following the speed tier of the latest completed message — the accent colour until the session's first message completes, constant while a message streams; text only under `"plain"` or `ascii` icons. Numbers inside the block are right-aligned to three cells, so the width holds from stream start to end and when a digit carries (only ≥ 1000 tps widens it naturally). While streaming the sparkline shows N−1 completed samples plus one live cell against the completed samples' min–max; at `sparkline: 1` there is no history cell and the single bar is always `▄`.
+The tps segment is a block tinted from the theme like row 1's, following the speed tier of the latest completed message — the accent color until the session's first message completes, constant while a message streams; text only under `"plain"` or `ascii` icons. Numbers inside the block are right-aligned to three cells, so the width holds from stream start to end and when a digit carries (only ≥ 1000 tps widens it naturally, plus the rounding corner where 9.95–10 tps prints `10.0`). While streaming the sparkline shows N−1 completed samples plus one live cell against the completed samples' min–max; at `sparkline: 1` there is no history cell and the single bar is `▄` once a delta arrives (a dim `▁` before it).
 
 ## Develop
 
@@ -119,7 +119,7 @@ npm test        # unit + wiring tests
 - `bars` — how many recent messages the sparkline shows (`0` = no bars)
 - `stats` — which of μ / p95 follow the number, in that order
 - `head` — the spinner / `⣿` head cell
-- `block` — a tier-tinted powerline block (when the theme has the surface colour)
+- `block` — a tier-tinted powerline block (when the theme has the surface color)
 - `numWidth` — right-align width for the numbers (`0` = none)
 
 ## License

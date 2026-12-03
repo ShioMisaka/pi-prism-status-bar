@@ -60,6 +60,7 @@ export function tpsMeter(view: TpsView, opts: TpsMeterOptions, theme: Theme, spi
 	if (opts.bars > 0) pieces.push(sparkline(view.spark, opts.bars, theme, view.streaming ? view.live : undefined, bg));
 	pieces.push(`${num}${gap}${brush.fg("dim", "tps")}`);
 	let inner = pieces.join(gap);
+	// Each stat brings its own dim " · ", so the first needs no gap after the number piece.
 	for (const key of opts.stats) {
 		const v = view[key];
 		const value = v <= 0 ? brush.fg("dim", "--".padStart(opts.numWidth)) : tpsNum(v, theme, bg, opts.numWidth);

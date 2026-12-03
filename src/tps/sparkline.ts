@@ -9,7 +9,7 @@ const BLOCKS = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"] as const
 
 let sparkMemo = { key: "", out: "" };
 
-/** Last `len` values, min–max normalized to 8 block heights, right-aligned with dim dots; each bar colored by its own speed. With `live`, the last cell is the live bar against a min–max frozen over the completed bars, clamped to ▁/█ (`null` → dim ▁; no history → ▄). */
+/** Last `len` values, min–max normalized to 8 block heights, right-aligned with dim dots; each bar colored by its own speed. With `live`, the last cell is the live bar against a min–max frozen over the completed bars, clamped to ▁/█ (`null` → dim ▁; no history → ▄). With `bg`, every dot, bar and live cell sits on it. */
 export function sparkline(
 	values: readonly number[],
 	len: number,
