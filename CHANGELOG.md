@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- The tps block at row 1's right edge no longer closes with a powerline cap: it ends on its padding, flush with the terminal's right edge.
+
 ## [0.4.0] - 2026-12-03
 
 ### Added

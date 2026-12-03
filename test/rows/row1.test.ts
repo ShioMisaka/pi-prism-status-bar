@@ -267,9 +267,9 @@ test("row1 blocks: themes without the surface colour and `ascii` icons render pl
 });
 
 const tps1: TpsView = { streaming: false, live: null, spark: [40, 42, 45], mu: 94, p95: 115 };
-const TPS = `${ARROW_L} ⣿ ·········▁▄█  45 tps · μ  94 · p95 115 ${ARROW}`; // 44
-const TPS_C = `${ARROW_L} ⣿ ·········▁▄█  45 tps ${ARROW}`; // 26
-const TPS_M = `${ARROW_L} ⣿  45 tps ${ARROW}`; // 13
+const TPS = `${ARROW_L} ⣿ ·········▁▄█  45 tps · μ  94 · p95 115 `; // 43
+const TPS_C = `${ARROW_L} ⣿ ·········▁▄█  45 tps `; // 25
+const TPS_M = `${ARROW_L} ⣿  45 tps `; // 12
 const pad = (n: number): string => " ".repeat(n);
 
 test("row1: no tps view → no right group; the row renders exactly as today — no gap, no fill, the cap closes the left group", () => {
@@ -282,7 +282,7 @@ test("row1: no tps view → no right group; the row renders exactly as today —
 	assert.deepEqual(row1Row(row1In, DEFAULTS, T, { streaming: false, live: null, spark: [], mu: 0, p95: 0 }).right, []);
 });
 
-test("row1 blocks: the tps block sits flush right — the left group keeps its closing cap, the gap is bare, the block keeps its own caps and background", () => {
+test("row1 blocks: the tps block sits flush right — the left group keeps its closing cap, the gap is bare, the block opens with its cap and ends on its padding", () => {
 	const r = row1Row(row1In, DEFAULTS, T, tps1);
 	assert.equal(r.right.length, 1);
 	assert.equal(plain(r.right[0]!.text), TPS);
@@ -291,18 +291,18 @@ test("row1 blocks: the tps block sits flush right — the left group keeps its c
 	const cells = cellsOf(line);
 	assert.equal(cells.length, 120);
 	const left = cells.slice(0, 57);
-	const gap = cells.slice(57, 120 - 44);
-	const block = cells.slice(120 - 44);
+	const gap = cells.slice(57, 120 - 43);
+	const block = cells.slice(120 - 43);
 	// Left group as today: solid to its padding, then the cap back to the terminal.
 	assert.ok(left.slice(0, -1).every((c) => c.bg !== null));
 	assert.deepEqual([left.at(-1)!.ch, left.at(-1)!.bg], [ARROW, null]);
 	// The gap is the terminal's own background, no colour open.
 	assert.ok(gap.every((c) => c.ch === " " && c.fg === null && c.bg === null));
-	// The block: its left cap in the block's colour on the terminal, every inner cell on one background, its right cap closing it.
+	// The block: its left cap in the block's colour on the terminal, then every cell to the right edge on one background — no closing cap, so the block ends flush.
 	const bg = block[1]!.bg;
-	assert.ok(bg !== null && block.slice(1, -1).every((c) => c.bg === bg));
+	assert.ok(bg !== null && block.slice(1).every((c) => c.bg === bg));
 	assert.deepEqual([block[0]!.ch, block[0]!.fg, block[0]!.bg], [ARROW_L, bg, null]);
-	assert.deepEqual([block.at(-1)!.ch, block.at(-1)!.bg], [ARROW, null]);
+	assert.deepEqual([block.at(-1)!.ch, block.at(-1)!.bg], [" ", bg]);
 	// No piece issues a full reset: the only `0m` is the row's own, at the end.
 	assert.equal(line.split("\x1b[0m").length, 2);
 	assert.ok(line.endsWith("\x1b[0m"));
@@ -329,31 +329,32 @@ test("row1 blocks: narrow widths — the block shortens first, then the left gro
 	const LM = ` ${MODEL}  GLM-5.4(high) ${ARROW} ${CTX} █░░░░ 14% ${ARROW}`;
 	const LN = ` ${MODEL}  GLM-5.4(high) ${ARROW} ${CTX} 14% ${ARROW}`;
 	const L1 = ` ${MODEL}  GLM-5.4(high) ${ARROW}`;
-	assert.equal(at(102), `${L4} ${TPS}`);
-	assert.equal(at(101), `${L4}${pad(18)}${TPS_C}`);
-	assert.equal(at(84), `${L4} ${TPS_C}`);
-	assert.equal(at(83), `${L4}${pad(13)}${TPS_M}`);
-	assert.equal(at(70), `${L3}${pad(9)}${TPS_M}`);
-	assert.equal(at(62), `${L3} ${TPS_M}`);
-	assert.equal(at(61), `${L2}${pad(8)}${TPS_M}`);
-	assert.equal(at(54), `${L2} ${TPS_M}`);
-	assert.equal(at(53), `${LM}${pad(7)}${TPS_M}`); // the full context bar yields, the block stays
-	assert.equal(at(47), `${LM} ${TPS_M}`);
-	assert.equal(at(46), `${LN}${pad(6)}${TPS_M}`);
-	assert.equal(at(41), `${LN} ${TPS_M}`);
-	assert.equal(at(40), `${L1}${pad(8)}${TPS_M}`);
-	assert.equal(at(33), `${L1} ${TPS_M}`);
-	assert.equal(at(32), L1); // the block is the last to go; what remains is today's row
+	assert.equal(at(101), `${L4} ${TPS}`);
+	assert.equal(at(100), `${L4}${pad(18)}${TPS_C}`);
+	assert.equal(at(83), `${L4} ${TPS_C}`);
+	assert.equal(at(82), `${L4}${pad(13)}${TPS_M}`);
+	assert.equal(at(70), `${L4} ${TPS_M}`);
+	assert.equal(at(69), `${L3}${pad(9)}${TPS_M}`);
+	assert.equal(at(61), `${L3} ${TPS_M}`);
+	assert.equal(at(60), `${L2}${pad(8)}${TPS_M}`);
+	assert.equal(at(53), `${L2} ${TPS_M}`);
+	assert.equal(at(52), `${LM}${pad(7)}${TPS_M}`); // the full context bar yields, the block stays
+	assert.equal(at(46), `${LM} ${TPS_M}`);
+	assert.equal(at(45), `${LN}${pad(6)}${TPS_M}`);
+	assert.equal(at(40), `${LN} ${TPS_M}`);
+	assert.equal(at(39), `${L1}${pad(8)}${TPS_M}`);
+	assert.equal(at(32), `${L1} ${TPS_M}`);
+	assert.equal(at(31), L1); // the block is the last to go; what remains is today's row
 	assert.equal(at(18), ` ${MODEL}  GLM-5.4(high) `);
-	// At every width that still shows the block, it is whole: both caps, one background.
-	for (const width of [102, 101, 84, 83, 70, 62, 61, 54, 53, 47, 46, 41, 40, 33]) {
+	// At every width that still shows the block, it is whole: its left cap, one background to the right edge, no closing cap.
+	for (const width of [101, 100, 83, 82, 70, 69, 61, 60, 53, 52, 46, 45, 40, 39, 32]) {
 		const cells = cellsOf(renderRows([r], width)[0]!);
-		const w = cells.at(-13)!.ch === ARROW_L ? 13 : cells.at(-26)!.ch === ARROW_L ? 26 : 44;
+		const w = cells.at(-12)!.ch === ARROW_L ? 12 : cells.at(-25)!.ch === ARROW_L ? 25 : 43;
 		const block = cells.slice(-w);
 		assert.equal(block[0]!.ch, ARROW_L, `${width}: left cap`);
-		assert.deepEqual([block.at(-1)!.ch, block.at(-1)!.bg], [ARROW, null], `${width}: right cap`);
+		assert.deepEqual([block.at(-1)!.ch, block.at(-1)!.bg], [" ", block[1]!.bg], `${width}: ends on its padding`);
 		assert.ok(
-			block.slice(1, -1).every((c) => c.bg !== null),
+			block.slice(1).every((c) => c.bg !== null),
 			`${width}: solid`,
 		);
 	}
@@ -363,16 +364,16 @@ test("row1 blocks: streaming changes only the spinner and the last cell — the 
 	const at = (tps: TpsView, spin: number): string => renderRows([row1Row(row1In, DEFAULTS, T, tps, spin)], 120)[0]!;
 	const idle = at(tps1, 0);
 	assert.equal(
-		plain(at({ ...tps1, streaming: true, live: 60 }, 3)).slice(-44),
-		`${ARROW_L} ⠸ ········▁▄██  60 tps · μ  94 · p95 115 ${ARROW}`,
+		plain(at({ ...tps1, streaming: true, live: 60 }, 3)).slice(-43),
+		`${ARROW_L} ⠸ ········▁▄██  60 tps · μ  94 · p95 115 `,
 	);
 	assert.equal(
-		plain(at({ ...tps1, streaming: true, live: null }, 3)).slice(-44),
-		`${ARROW_L} ⠸ ········▁▄█▁  -- tps · μ  94 · p95 115 ${ARROW}`,
+		plain(at({ ...tps1, streaming: true, live: null }, 3)).slice(-43),
+		`${ARROW_L} ⠸ ········▁▄█▁  -- tps · μ  94 · p95 115 `,
 	);
 	assert.equal(
-		plain(at({ streaming: true, live: null, spark: [], mu: 0, p95: 0 }, 9)).slice(-44),
-		`${ARROW_L} ⠏ ···········▁  -- tps · μ  -- · p95  -- ${ARROW}`,
+		plain(at({ streaming: true, live: null, spark: [], mu: 0, p95: 0 }, 9)).slice(-43),
+		`${ARROW_L} ⠏ ···········▁  -- tps · μ  -- · p95  -- `,
 	);
 	for (const v of [
 		{ ...tps1, streaming: true, live: 60 },
@@ -380,7 +381,7 @@ test("row1 blocks: streaming changes only the spinner and the last cell — the 
 	]) {
 		const line = at(v, 3);
 		assert.equal(visibleWidth(line), 120);
-		assert.equal(plain(line).slice(0, -44), plain(idle).slice(0, -44)); // the left group and the gap
+		assert.equal(plain(line).slice(0, -43), plain(idle).slice(0, -43)); // the left group and the gap
 	}
 });
 
@@ -388,12 +389,12 @@ test("row1: config maps to the meter's options as it did on row 3", () => {
 	const right = (cfg: Config, theme: Theme = T): string => plain(row1Row(row1In, cfg, theme, tps1).right[0]!.text);
 	assert.equal(
 		right({ ...DEFAULTS, tps: { enabled: true, sparkline: 12, stats: "mu" } }),
-		`${ARROW_L} ⣿ ·········▁▄█  45 tps · μ  94 ${ARROW}`,
+		`${ARROW_L} ⣿ ·········▁▄█  45 tps · μ  94 `,
 	);
 	assert.equal(right({ ...DEFAULTS, tps: { enabled: true, sparkline: 12, stats: "none" } }), TPS_C);
 	assert.equal(
 		right({ ...DEFAULTS, tps: { enabled: true, sparkline: 0, stats: "both" } }),
-		`${ARROW_L} ⣿  45 tps · μ  94 · p95 115 ${ARROW}`,
+		`${ARROW_L} ⣿  45 tps · μ  94 · p95 115 `,
 	);
 	assert.equal(right({ ...DEFAULTS, icons: "ascii" }), "⣿ ·········▁▄█  45 tps · μ  94 · p95 115");
 	assert.equal(row1Row(row1In, { ...DEFAULTS, icons: "ascii" }, T, tps1).right[0]!.bg, undefined);

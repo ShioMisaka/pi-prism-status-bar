@@ -165,7 +165,7 @@ test("wiring: a run drives rows, timers and status end to end", (t: TestContext)
 	h.tick(200);
 	assert.equal(h.renders.n, before + 1);
 	const row = rowWith(h.rows(), /tps/);
-	assert.match(row, new RegExp(`^${ROW1} +${ARROW_L} . ···········▄ 100 tps · μ  -- · p95  -- ${ARROW}$`));
+	assert.match(row, new RegExp(`^${ROW1} +${ARROW_L} . ···········▄ 100 tps · μ  -- · p95  -- $`));
 	assert.equal(visibleWidth(row), 300);
 	// Message end records the sample (400 chars ≈ 100 tokens in 2 s) and stops the spinner timer.
 	t.mock.timers.tick(1000);
@@ -174,7 +174,7 @@ test("wiring: a run drives rows, timers and status end to end", (t: TestContext)
 		[...h.intervals.values()].map((i) => i.ms),
 		[GIT_POLL_MS, 1000],
 	);
-	assert.equal(rowWith(h.rows(), /μ/), withTps(`${ARROW_L} ⣿ ···········▄  50 tps · μ  50 · p95  50 ${ARROW}`));
+	assert.equal(rowWith(h.rows(), /μ/), withTps(`${ARROW_L} ⣿ ···········▄  50 tps · μ  50 · p95  50 `));
 	assert.equal(rowStarting(h.rows(), `${LEAD}${RUN}`), `${LEAD}${RUN}  ◐ 6.0s · turns 2`);
 	t.mock.timers.tick(2000);
 	h.fire("tool_execution_end", { toolCallId: "t1", toolName: "bash", result: "", isError: false });
@@ -182,7 +182,7 @@ test("wiring: a run drives rows, timers and status end to end", (t: TestContext)
 	h.fire("agent_end", { messages: [{ role: "assistant", stopReason: "stop" }] });
 	assert.equal(h.intervals.size, 1, "the run's timers are gone; the footer's poll stays");
 	assert.equal(rowStarting(h.rows(), `${LEAD}${RUN}`), `${LEAD}${RUN}  ✓ 8.0s · turns 2`);
-	assert.equal(rowWith(h.rows(), /μ/), withTps(`${ARROW_L} ⣿ ···········▄  50 tps · μ  50 · p95  50 ${ARROW}`));
+	assert.equal(rowWith(h.rows(), /μ/), withTps(`${ARROW_L} ⣿ ···········▄  50 tps · μ  50 · p95  50 `));
 	// The next run starts clean (tools and turns reset; session-wide tps statistics stay); an aborted one ends as ✗.
 	h.fire("agent_start");
 	assert.equal(
@@ -191,7 +191,7 @@ test("wiring: a run drives rows, timers and status end to end", (t: TestContext)
 	);
 	h.fire("agent_end", { messages: [{ role: "assistant", stopReason: "aborted" }] });
 	assert.equal(rowStarting(h.rows(), `${LEAD}${RUN}`), `${LEAD}${RUN}  ✗ 0.0s`);
-	assert.equal(rowWith(h.rows(), /μ/), withTps(`${ARROW_L} ⣿ ···········▄  50 tps · μ  50 · p95  50 ${ARROW}`));
+	assert.equal(rowWith(h.rows(), /μ/), withTps(`${ARROW_L} ⣿ ···········▄  50 tps · μ  50 · p95  50 `));
 });
 
 test("wiring: timers resume after a mid-run /prism off then on", async () => {
@@ -371,9 +371,9 @@ test("wiring: /prism reload mid-stream keeps the spinner timer, and the sampler 
 	);
 	t.mock.timers.tick(1000);
 	endMessage(h, 100);
-	assert.equal(rowWith(h.rows(), /μ/), withTps(`${ARROW_L} ⣿ ···········▄ 100 tps · μ 100 · p95 100 ${ARROW}`));
+	assert.equal(rowWith(h.rows(), /μ/), withTps(`${ARROW_L} ⣿ ···········▄ 100 tps · μ 100 · p95 100 `));
 	await h.prism()("reload", h.ctx);
-	assert.equal(rowWith(h.rows(), /μ/), withTps(`${ARROW_L} ⣿ ···········▄ 100 tps · μ 100 · p95 100 ${ARROW}`));
+	assert.equal(rowWith(h.rows(), /μ/), withTps(`${ARROW_L} ⣿ ···········▄ 100 tps · μ 100 · p95 100 `));
 });
 
 test("wiring: a message that ends aborted or in error is not sampled; its spinner stops either way", (t: TestContext) => {

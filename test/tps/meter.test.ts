@@ -58,22 +58,19 @@ test("tpsMeter: the subagent shape — no head, no block, bare numbers", () => {
 	);
 });
 
-test("tpsMeter block: caps, padding, one flat tier tint, every cell covered", () => {
+test("tpsMeter block: a left cap, padding, one flat tier tint, every cell covered — and no closing cap", () => {
 	const r = tpsMeter(VIEW, { ...FULL, block: true }, T)!;
 	assert.ok(r.bg, "the block names its background");
 	const k = backgroundAnsi(r.bg!, "truecolor").slice("\x1b[48;".length, -1);
-	assert.equal(plain(r.text), `${ARROW_L} ⣿ ··▁▄█  45 tps · μ  94 · p95 115 ${ARROW}`);
+	assert.equal(plain(r.text), `${ARROW_L} ⣿ ··▁▄█  45 tps · μ  94 · p95 115 `);
 	assert.equal(r.w, visibleWidth(r.text));
 	const cells = cellsOf(r.text);
-	assert.deepEqual(
-		[cells[0]!, cells.at(-1)!].map((c) => [c.ch, c.fg, c.bg]),
-		[
-			[ARROW_L, k, null],
-			[ARROW, k, null],
-		],
-	);
+	// Opens with a cap in the block's colour on the terminal; ends on its padding, so it sits flush against the right edge.
+	assert.deepEqual([cells[0]!.ch, cells[0]!.fg, cells[0]!.bg], [ARROW_L, k, null]);
+	assert.deepEqual([cells.at(-1)!.ch, cells.at(-1)!.bg], [" ", k]);
+	assert.ok(!cells.some((c) => c.ch === ARROW), "no closing cap");
 	assert.ok(
-		cells.slice(1, -1).every((c) => c.bg === k),
+		cells.slice(1).every((c) => c.bg === k),
 		"text, dots, spaces and padding all sit on the block",
 	);
 	assert.ok(!r.text.includes("\x1b[0m"));
@@ -110,7 +107,7 @@ test("tpsMeter block: under pi's real dark theme every cell of the block carries
 	const r = tpsMeter(VIEW, { ...FULL, block: true }, await realTheme("dark"))!;
 	const cells = cellsOf(r.text);
 	assert.equal(cells[0]!.ch, ARROW_L);
-	assert.equal(cells.at(-1)!.ch, ARROW);
-	assert.ok(cells.slice(1, -1).every((c) => c.bg !== null));
+	assert.equal(cells.at(-1)!.ch, " ");
+	assert.ok(cells.slice(1).every((c) => c.bg !== null));
 	assert.ok(!r.text.includes("\x1b[0m"));
 });
