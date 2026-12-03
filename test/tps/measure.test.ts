@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Tps, tokEst } from "../src/sampler.ts";
+import { Tps, tokEst } from "../../src/tps/measure.ts";
 
 test("tokEst: ceil(chars / 4)", () => {
 	assert.deepEqual([0, 1, 4, 5, 8].map(tokEst), [0, 1, 1, 2, 2]);

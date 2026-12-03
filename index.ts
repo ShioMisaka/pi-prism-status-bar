@@ -10,12 +10,11 @@ import { type Config, DEFAULTS, loadConfig } from "./src/config.ts";
 import { type FooterHost, footerLines } from "./src/footer.ts";
 import { GIT_POLL_MS, type GitRunner, gitReader, SYSTEM_GIT } from "./src/git.ts";
 import { newRun } from "./src/rows/state.ts";
-import { Tps } from "./src/sampler.ts";
 import { type SessStats, sessionStats } from "./src/session.ts";
-import { fmtTps } from "./src/speed.ts";
 import { cleanName } from "./src/text.ts";
 import { SYSTEM_TIMERS, type Timers } from "./src/timers.ts";
 import { newToolState } from "./src/tools.ts";
+import { fmtTps, Tps } from "./src/tps/index.ts";
 
 // pi-prism-status-bar — three-row status bar with a ten-tier tps meter for the pi coding agent.
 // Modules live in `src/`; the default export wires them into pi. Tests import from `src/` directly.

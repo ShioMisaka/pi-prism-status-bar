@@ -1,7 +1,7 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { type Component, type Focusable, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { Config } from "./config.ts";
-import { paintTps, TIERS, tpsNum } from "./speed.ts";
+import { paintTps, TIERS, tpsNum } from "./tps/index.ts";
 
 // ── /prism overlay ───────────────────────────────────────────────────────
 

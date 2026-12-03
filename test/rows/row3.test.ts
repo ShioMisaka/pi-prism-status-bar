@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DEFAULTS } from "../../src/config.ts";
 import { row3 } from "../../src/rows/row3.ts";
-import { newRun, type RunState, type TpsView } from "../../src/rows/state.ts";
+import { newRun, type RunState } from "../../src/rows/state.ts";
 import { fit, type Seg } from "../../src/segments.ts";
 import type { SessStats } from "../../src/session.ts";
+import type { TpsView } from "../../src/tps/index.ts";
 import { paint, plain, RUN, T, TOK, TOOLS, UP } from "../support/theme.ts";
 
 const w3 = (...s: Seg[]) => s.reduce((a, x) => a + x.w, 0) + 3 * (s.length - 1); // sep " · "

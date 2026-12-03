@@ -2,10 +2,10 @@ import type { Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
 import type { Config } from "../config.ts";
 import { PRI, type Seg, seg } from "../segments.ts";
 import type { SessStats } from "../session.ts";
-import { gauge, sparkline, tpsNum } from "../speed.ts";
 import { fmtDuration, fmtTokens, ICONS } from "../text.ts";
 import { safeFg } from "../theme.ts";
-import { type RunState, SPIN, type TpsView } from "./state.ts";
+import { gauge, sparkline, type TpsView, tpsNum } from "../tps/index.ts";
+import { type RunState, SPIN } from "./state.ts";
 
 // ── Row 3: runtime ────────────────────────────────────────────────────────────
 

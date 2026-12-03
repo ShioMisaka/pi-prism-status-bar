@@ -12,15 +12,3 @@ export interface RunState {
 export function newRun(): RunState {
 	return { status: "idle", startMs: 0, endMs: 0, turns: 0 };
 }
-
-/** Everything row 3 needs from the sampler for one render. */
-export interface TpsView {
-	/** A message is streaming (spinner shown; `--` until the first delta arrives). */
-	streaming: boolean;
-	live: number | null;
-	spark: readonly number[];
-	avg: number;
-	mu: number;
-	p95: number;
-	peak: number;
-}

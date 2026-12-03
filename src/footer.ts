@@ -7,13 +7,13 @@ import type { GitReader } from "./git.ts";
 import { row1 } from "./rows/row1.ts";
 import { row2 } from "./rows/row2.ts";
 import { row3 } from "./rows/row3.ts";
-import type { RunState, TpsView } from "./rows/state.ts";
-import type { Tps } from "./sampler.ts";
+import type { RunState } from "./rows/state.ts";
 import { closed, type Row, renderRows, type Seg } from "./segments.ts";
 import type { SessStats } from "./session.ts";
 import { cleanName } from "./text.ts";
 import { topThinkingLevel } from "./thinking.ts";
 import type { ToolState } from "./tools.ts";
+import type { Tps, TpsView } from "./tps/index.ts";
 
 // ── Footer render ────────────────────────────────────────────────────────────────
 
