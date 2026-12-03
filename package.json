@@ -10,7 +10,7 @@
   "homepage": "https://github.com/ShioMisaka/pi-prism-status-bar#readme",
   "engines": { "node": ">=22.19.0" },
   "keywords": ["pi-package", "pi-extension", "statusline", "footer", "tps", "pi"],
-  "files": ["index.ts", "src", "README.md", "README_zh.md", "CHANGELOG.md", "LICENSE"],
+  "files": ["index.ts", "src", "assets", "README.md", "README_zh.md", "CHANGELOG.md", "LICENSE"],
   "scripts": {
     "check": "tsc -p tsconfig.json --noEmit",
     "test": "node --experimental-strip-types --test \"test/**/*.test.ts\"",
