@@ -5,10 +5,10 @@ A three-row status bar for the [pi](https://pi.dev) coding agent: identity, this
 ```text
    GLM-5.4(max)  󰆼 █░░░░░░░░░ 13.8%  󰉋 .pi   main 
  󱁤  ✓ bash ×16 · ✓ web-search-prime_web_search_prime ×1 · ✗ bash ×1 · ◐ read 3.0s
- 󰐰  ✓ 3m 24s · cache 98% · turns 13 · 󰥔 2h 32m · 󱁤 84 · 󰒠 3.9M ·  ▃█▂▃▄▄▆▁▁█▆▂ 96 tps · μ 94 · p95 115
+ 󰐰  ✓ 3m 24s · cache 98% · turns 13 · 󰥔 2h 32m · 󱁤 84 · 󰒠 3.9M ·  ⣿ ·········▁▄█  96 tps · μ  94 · p95 115
 ```
 
-Colors, block backgrounds and most icons do not show here; the icon names are listed below. While a reply streams, the tps segment becomes a live gauge: `⠹ ▕███████▋···▏ 47 tps` (`⠹ ▕···········▏ -- tps` until the first token arrives).
+Colors, block backgrounds and most icons do not show here; the icon names are listed below. While a reply streams the sparkline stays and only its last cell is live: `⠏ ▂▁▂▆▃▄█▆█  61 tps · μ  55 · p95  61` (`-- tps` until the first delta arrives).
 
 ## Install
 
@@ -45,6 +45,7 @@ On narrow terminals each row drops its least important segments first — the st
 | Tools (this run / session) | `nf-md-tools` | `tools` |
 | Session tokens | `nf-md-sigma` | `tok` |
 | Block separator | `nf-pl-left_hard_divider` | blocks are off |
+| Block cap | `nf-pl-right_hard_divider` | blocks are off |
 
 ## Speed tiers
 
@@ -76,7 +77,7 @@ Settings live under `piPrism` in `~/.pi/agent/settings.json` (or a project `.pi/
     "context": { "warn": 50, "danger": 80, "barWidth": 10 },
     "cache": { "good": 80, "ok": 50 },
     "tools": { "maxGroups": 4 },
-    "tps": { "enabled": true, "sparkline": 12, "gauge": 11 }
+    "tps": { "enabled": true, "sparkline": 12, "stats": "both" }
   }
 }
 ```
@@ -91,18 +92,20 @@ Settings live under `piPrism` in `~/.pi/agent/settings.json` (or a project `.pi/
 | `cache.good` / `cache.ok` | 80 / 50 | 0–100 | cache hit color thresholds (%) (ok ≤ good) |
 | `tools.maxGroups` | 4 | 1–10 | groups shown before `+N` |
 | `tps.enabled` | `true` | boolean | disables measurement and the tps segment |
-| `tps.sparkline` | 12 | 4–24 | sparkline bars |
-| `tps.gauge` | 11 | 5–20 | live gauge cells |
+| `tps.sparkline` | 12 | 0–24 | sparkline bars (`0` = none) |
+| `tps.stats` | `"both"` | `"both"` \| `"mu"` \| `"p95"` \| `"none"` | which of μ / p95 follow the number |
 
 ## Commands
 
-- `/prism` — config summary, the speed tiers in their real colors, and current avg / μ / p95 (any key closes)
+- `/prism` — config summary, the speed tiers in their real colors, and the latest message's tps / μ / p95 (any key closes)
 - `/prism on` / `/prism off` — show / restore pi's footer (current session only; not written back to settings)
-- `/prism reload` — re-read settings (restarts the speed sampler, so avg / μ / p95 start over, but a message still streaming keeps its measurement — spinner and sample)
+- `/prism reload` — re-read settings (the tps history and a measurement in flight are both kept)
 
 ## How tps is measured
 
-Per assistant message, from the **first streamed delta** (so time-to-first-token does not count), text, thinking and tool-call deltas are counted as `chars / 4` tokens while streaming, and the provider's `usage.output` replaces the estimate when the message ends. Messages shorter than 0.1 s are not sampled. A message that ends aborted (Esc) or in error is not sampled either — its token count would be a `chars / 4` guess, not the provider's. `avg` is the rolling 60 s window, `μ` and `p95` are session-wide. The live gauge scales to the session peak with a floor of 40 tps.
+Per assistant message, from the **first streamed delta** (so time-to-first-token does not count), text, thinking and tool-call deltas are counted as `chars / 4` tokens while streaming, and the provider's `usage.output` replaces the estimate when the message ends. Messages shorter than 0.1 s are not sampled. A message that ends aborted (Esc) or in error is not sampled either — its token count would be a `chars / 4` guess, not the provider's — and the number falls back to the previous completed sample. The number is the latest message's tps, live while it streams and frozen at its final value once it ends; `μ` and `p95` are session-wide.
+
+The tps segment is a block tinted from the theme like row 1's, following the speed tier of the latest completed message — the accent colour until the session's first message completes, constant while a message streams; text only under `"plain"` or `ascii` icons. Numbers inside the block are right-aligned to three cells, so the width holds from stream start to end and when a digit carries (only ≥ 1000 tps widens it naturally). While streaming the sparkline shows N−1 completed samples plus one live cell against the completed samples' min–max; at `sparkline: 1` there is no history cell and the single bar is always `▄`.
 
 ## Develop
 
@@ -110,6 +113,14 @@ Per assistant message, from the **first streamed delta** (so time-to-first-token
 npm run check   # type-check
 npm test        # unit + wiring tests
 ```
+
+`src/tps/` is the tps module behind row 3, reusable outside the footer: the `Tps` sampler → `view()` → `tpsMeter(view, opts, theme, spin)`; `src/tps/index.ts` is its public API. `TpsMeterOptions`:
+
+- `bars` — how many recent messages the sparkline shows (`0` = no bars)
+- `stats` — which of μ / p95 follow the number, in that order
+- `head` — the spinner / `⣿` head cell
+- `block` — a tier-tinted powerline block (when the theme has the surface colour)
+- `numWidth` — right-align width for the numbers (`0` = none)
 
 ## License
 

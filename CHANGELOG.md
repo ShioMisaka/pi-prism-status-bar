@@ -2,21 +2,35 @@
 
 ## [Unreleased]
 
-### Fixed
+### Added
 
-- `/prism reload` while a message is streaming keeps the spinner turning and the message still lands its tps sample (the sampler restarts with empty history but carries the measurement in flight).
-- A message that ends aborted (Esc) or in error is no longer recorded as a speed sample: its tokens were a `chars / 4` guess, not the provider's count.
-- A run that ended leaves no running tool in row 2, whatever the event order.
-- Inverted threshold pairs (`context.warn` above `danger`, `cache.good` below `ok`) fall back to the default pair with a warning instead of silently disabling the middle colour band.
-- `bar()` with a zero-width bar no longer throws (latent).
-- The `/prism` card honours the overlay width pi hands it, so a terminal narrower than 46 columns keeps its right border instead of losing it.
-- A directory whose files are all ignored — a tool's scratch directory with its own `.gitignore`, a `build/` of `*.log` — no longer counts as an untracked entry: `git ls-files` now runs with `--no-empty-directory`, so the count matches `git status`, which leaves such a directory out where `--directory` alone lists it.
+- The tps segment is a block tinted by the speed tier of the latest completed message (plain under `style: "plain"` or `ascii` icons).
+- `piPrism.tps.stats` (`both` / `mu` / `p95` / `none`).
+- `piPrism.tps.sparkline` accepts `0` (no bars).
+- `src/tps/` — the sampler, the tier painters and `tpsMeter` behind one facade, for reuse outside the footer.
 
 ### Changed
 
 - `git` calls are killed after 30 s, so a wedged `git` can no longer pin the working-tree reader busy for the rest of the session.
 - When `git ls-files --others` fails, the untracked count is unknown (`null`, left out) rather than zero.
 - `gitReader.clear()` bumps the generation like `stop()`: a read in flight when the footer finds itself outside a repository lands nowhere.
+- While a reply streams the sparkline stays and only its last cell is live (the horizontal gauge is gone).
+- The number next to the sparkline is the latest message's tps instead of a 60 s rolling average.
+- `/prism reload` keeps the tps history and the measurement in flight.
+
+### Removed
+
+- `piPrism.tps.gauge`.
+
+### Fixed
+
+- `/prism reload` while a message is streaming keeps the spinner turning and the message still lands its tps sample (the sampler is left alone, so the history and the measurement in flight both survive).
+- A message that ends aborted (Esc) or in error is no longer recorded as a speed sample: its tokens were a `chars / 4` guess, not the provider's count.
+- A run that ended leaves no running tool in row 2, whatever the event order.
+- Inverted threshold pairs (`context.warn` above `danger`, `cache.good` below `ok`) fall back to the default pair with a warning instead of silently disabling the middle colour band.
+- `bar()` with a zero-width bar no longer throws (latent).
+- The `/prism` card honours the overlay width pi hands it, so a terminal narrower than 46 columns keeps its right border instead of losing it.
+- A directory whose files are all ignored — a tool's scratch directory with its own `.gitignore`, a `build/` of `*.log` — no longer counts as an untracked entry: `git ls-files` now runs with `--no-empty-directory`, so the count matches `git status`, which leaves such a directory out where `--directory` alone lists it.
 
 ### Internal
 

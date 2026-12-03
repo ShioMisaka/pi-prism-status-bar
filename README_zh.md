@@ -5,10 +5,10 @@
 ```text
    GLM-5.4(max)  󰆼 █░░░░░░░░░ 13.8%  󰉋 .pi   main 
  󱁤  ✓ bash ×16 · ✓ web-search-prime_web_search_prime ×1 · ✗ bash ×1 · ◐ read 3.0s
- 󰐰  ✓ 3m 24s · cache 98% · turns 13 · 󰥔 2h 32m · 󱁤 84 · 󰒠 3.9M ·  ▃█▂▃▄▄▆▁▁█▆▂ 96 tps · μ 94 · p95 115
+ 󰐰  ✓ 3m 24s · cache 98% · turns 13 · 󰥔 2h 32m · 󱁤 84 · 󰒠 3.9M ·  ⣿ ·········▁▄█  96 tps · μ  94 · p95 115
 ```
 
-颜色、色块背景和大部分图标在这里显示不出来，图标名称见下表。流式生成期间 tps 段切换为实时仪表：`⠹ ▕███████▋···▏ 47 tps`（首个 token 到达前显示 `⠹ ▕···········▏ -- tps`）。
+颜色、色块背景和大部分图标在这里显示不出来，图标名称见下表。流式生成期间迷你图常驻，只有最右一格实时跳动：`⠏ ▂▁▂▆▃▄█▆█  61 tps · μ  55 · p95  61`（首个 delta 到达前显示 `-- tps`）。
 
 ## 安装
 
@@ -45,6 +45,7 @@ pi install npm:pi-prism-status-bar
 | 工具（本轮 / 会话） | `nf-md-tools` | `tools` |
 | 会话 tokens | `nf-md-sigma` | `tok` |
 | 色块分隔符 | `nf-pl-left_hard_divider` | 色块关闭 |
+| 色块端帽 | `nf-pl-right_hard_divider` | 色块关闭 |
 
 ## 速度分级
 
@@ -76,7 +77,7 @@ pi install npm:pi-prism-status-bar
     "context": { "warn": 50, "danger": 80, "barWidth": 10 },
     "cache": { "good": 80, "ok": 50 },
     "tools": { "maxGroups": 4 },
-    "tps": { "enabled": true, "sparkline": 12, "gauge": 11 }
+    "tps": { "enabled": true, "sparkline": 12, "stats": "both" }
   }
 }
 ```
@@ -91,18 +92,20 @@ pi install npm:pi-prism-status-bar
 | `cache.good` / `cache.ok` | 80 / 50 | 0–100 | 命中率变色阈值（%，ok ≤ good） |
 | `tools.maxGroups` | 4 | 1–10 | 折叠为 `+N` 前显示的分组数 |
 | `tps.enabled` | `true` | boolean | 关闭测量与 tps 段 |
-| `tps.sparkline` | 12 | 4–24 | 迷你图格数 |
-| `tps.gauge` | 11 | 5–20 | 实时仪表格数 |
+| `tps.sparkline` | 12 | 0–24 | 迷你图格数（`0` = 不显示柱图） |
+| `tps.stats` | `"both"` | `"both"` \| `"mu"` \| `"p95"` \| `"none"` | 数字后跟的全会话统计 |
 
 ## 命令
 
-- `/prism` — 配置摘要、真实配色的速度分级表、当前 avg / μ / p95（任意键关闭）
+- `/prism` — 配置摘要、真实配色的速度分级表、最近一条消息的 tps / μ / p95（任意键关闭）
 - `/prism on` / `/prism off` — 显示 / 恢复 pi 原生 footer（仅当前会话，不写回设置）
-- `/prism reload` — 重新读取设置（速度采样器会重启，avg / μ / p95 重新累计，但仍在流式中的消息保留其测量——spinner 与该条采样）
+- `/prism reload` — 重新读取设置（测速历史与在途测量都保留）
 
 ## tps 测量方式
 
-按每条 assistant 消息、从**首个 delta 到达**起算（排除首 token 延迟），流式期间 text / thinking / tool-call 增量按 `chars / 4` 估算，消息结束时用 provider 的 `usage.output` 校正；短于 0.1 秒的消息不采样；以中止（Esc）或出错收尾的消息同样不采样——其 token 数只是 `chars / 4` 的估算，并非 provider 的真实计数。`avg` 为 60 秒滚动窗口，`μ` 与 `p95` 为全会话。实时仪表量程取会话峰值，下限 40 tps。
+按每条 assistant 消息、从**首个 delta 到达**起算（排除首 token 延迟），流式期间 text / thinking / tool-call 增量按 `chars / 4` 估算，消息结束时用 provider 的 `usage.output` 校正；短于 0.1 秒的消息不采样；以中止（Esc）或出错收尾的消息同样不采样——其 token 数只是 `chars / 4` 的估算，并非 provider 的真实计数，数字回到上一条完成样本的读数。数字为最近一条消息的 tps，流式中实时跳动，消息结束后定格在它的最终值；`μ` 与 `p95` 为全会话。
+
+tps 段是一个色块，与第 1 行的块一样从主题取色调，底色随最近一条完成消息的速度档位变化——会话首条消息完成前为 accent 色调，流式期间保持不变；`"plain"` 或 `ascii` 图标下为纯文本。块内数字右对齐 3 格，从流式开始到结束、数字进位时块宽都不变（≥ 1000 tps 才自然变宽）。流式期间迷你图显示 N−1 条历史 + 1 格实时，高度按已完成样本的 min–max 冻结；`sparkline: 1` 时没有历史格，末格恒为 `▄`。
 
 ## 开发
 
@@ -110,6 +113,14 @@ pi install npm:pi-prism-status-bar
 npm run check   # 类型检查
 npm test        # 单元测试 + 事件接线测试
 ```
+
+`src/tps/` 是第 3 行背后的测速模块，也可在 footer 之外复用：`Tps` 采样 → `view()` → `tpsMeter(view, opts, theme, spin)`；`src/tps/index.ts` 为其公共 API。`TpsMeterOptions` 的五个字段：
+
+- `bars` — 迷你图显示最近多少条消息（`0` = 不显示柱图）
+- `stats` — 数字后跟哪些全会话统计（μ / p95），按列出顺序
+- `head` — spinner / `⣿` 头格
+- `block` — 档位着色的 powerline 色块（主题有底色 token 时）
+- `numWidth` — 数字右对齐宽度（`0` = 不对齐）
 
 ## 许可
 
