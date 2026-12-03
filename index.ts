@@ -20,7 +20,7 @@ import { fmtTps, Tps } from "./src/tps/index.ts";
 // Modules live in `src/`; the default export wires them into pi. Tests import from `src/` directly.
 
 /** Kept equal to `version` in package.json by a test. */
-export const PRISM_VERSION = "0.3.0";
+export const PRISM_VERSION = "0.4.0";
 
 // ── Extension entry ──────────────────────────────────────────────────────────
 

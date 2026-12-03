@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-03
+
 ### Added
 
 - The tps segment is a block tinted by the speed tier of the latest completed message (plain under `style: "plain"` or `ascii` icons).
