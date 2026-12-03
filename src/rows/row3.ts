@@ -9,7 +9,7 @@ import { type RunState, SPIN } from "./state.ts";
 
 // ── Row 3: runtime ────────────────────────────────────────────────────────────
 
-/** TPS segment: live `⠹ ▕███···▏ 47 tps` (`-- tps` before the first token), or sparkline + avg · μ · p95 with the spec's drop chain. */
+/** TPS segment: live `⠹ ▕███···▏ 47 tps` (`-- tps` before the first token), or sparkline + latest · μ · p95 with the spec's drop chain. */
 function tpsSeg(v: TpsView | null, cfg: Config, theme: Theme, spin: number): Seg | undefined {
 	if (!v) return undefined;
 	const unit = theme.fg("dim", "tps");
@@ -17,17 +17,20 @@ function tpsSeg(v: TpsView | null, cfg: Config, theme: Theme, spin: number): Seg
 		const s = theme.fg("accent", SPIN[spin % SPIN.length]!);
 		// Before the first delta there is no rate yet: show `--` over an empty gauge instead of a red `0 tps`.
 		const num = `${v.live === null ? theme.fg("dim", "--") : tpsNum(v.live, theme)} ${unit}`;
-		return seg(`${s} ${gauge(v.live ?? 0, cfg.tps.gauge, v.peak, theme)} ${num}`, PRI.tps, {
-			fallback: () => seg(`${s} ${num}`, PRI.tpsStats),
-		});
+		return seg(
+			`${s} ${gauge(v.live ?? 0, cfg.tps.gauge, Math.max(...v.spark, v.live ?? 0), theme)} ${num}`,
+			PRI.tps,
+			{
+				fallback: () => seg(`${s} ${num}`, PRI.tpsStats),
+			},
+		);
 	}
-	if (v.avg <= 0 && v.mu <= 0) return undefined;
+	if (v.mu <= 0) return undefined;
+	const last = v.spark.at(-1) ?? 0;
 	const sep = theme.fg("dim", " · ");
 	const stats = `${theme.fg("dim", "μ ")}${tpsNum(v.mu, theme)}${sep}${theme.fg("dim", "p95 ")}${tpsNum(v.p95, theme)}`;
 	const spark = sparkline(v.spark, cfg.tps.sparkline, theme);
-	// Once the 60 s window has drained there is no current speed worth quoting: sparkline + all-time stats only.
-	if (v.avg <= 0) return seg(`${spark} ${stats}`, PRI.tps, { fallback: () => seg(stats, PRI.tpsStats) });
-	const plainTps = `${tpsNum(v.avg, theme)} ${unit}`;
+	const plainTps = `${tpsNum(last, theme)} ${unit}`;
 	const mid = `${plainTps}${sep}${stats}`;
 	return seg(`${spark} ${mid}`, PRI.tps, {
 		fallback: () => seg(mid, PRI.tpsStats, { fallback: () => seg(plainTps, PRI.tpsAvg) }),

@@ -35,7 +35,7 @@ export default function prism(pi: ExtensionAPI, timers: Timers = SYSTEM_TIMERS, 
 	let cfg: Config = DEFAULTS;
 	const run = newRun();
 	const tools = newToolState();
-	let tps = new Tps(DEFAULTS.tps.sparkline);
+	let tps = new Tps();
 	let sess: { key: string; stats: SessStats } | undefined;
 	let host: FooterHost | undefined;
 	let ctx: ExtensionContext | undefined;
@@ -137,7 +137,7 @@ export default function prism(pi: ExtensionAPI, timers: Timers = SYSTEM_TIMERS, 
 		Object.assign(run, newRun());
 		tools.running.clear();
 		tools.done.clear();
-		tps = new Tps(cfg.tps.sparkline);
+		tps = new Tps();
 		sess = undefined;
 		spin = 0;
 	};
@@ -242,7 +242,6 @@ export default function prism(pi: ExtensionAPI, timers: Timers = SYSTEM_TIMERS, 
 			if (cmd === "reload") {
 				const loaded = loadConfig((pi.getSettings() as { piPrism?: unknown }).piPrism);
 				cfg = loaded.cfg;
-				tps = tps.restart(cfg.tps.sparkline);
 				install();
 				notifyWarnings(c, loaded.warnings);
 				if (loaded.warnings.length === 0) c.ui.notify("prism reloaded", "info");
@@ -252,9 +251,10 @@ export default function prism(pi: ExtensionAPI, timers: Timers = SYSTEM_TIMERS, 
 				c.ui.notify("Usage: /prism [on|off|reload]", "info");
 				return;
 			}
-			const s = tps.stats(Date.now());
+			const s = tps.stats();
+			const last = tps.spark.at(-1); // a sample in `spark` ⇔ one in `all` ⇔ `mu > 0`: one test covers both
 			const nowLine =
-				s.mu > 0 ? `avg ${fmtTps(s.avg)} · μ ${fmtTps(s.mu)} · p95 ${fmtTps(s.p95)}` : "no samples yet";
+				last !== undefined ? `last ${fmtTps(last)} · μ ${fmtTps(s.mu)} · p95 ${fmtTps(s.p95)}` : "no samples yet";
 			await c.ui.custom<void>((_tui, theme, _keys, done) => new PrismCard(cfg, theme, nowLine, () => done()), {
 				overlay: true,
 			});

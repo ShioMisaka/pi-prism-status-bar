@@ -13,7 +13,7 @@ import type { SessStats } from "./session.ts";
 import { cleanName } from "./text.ts";
 import { topThinkingLevel } from "./thinking.ts";
 import type { ToolState } from "./tools.ts";
-import type { Tps, TpsView } from "./tps/index.ts";
+import type { Tps } from "./tps/index.ts";
 
 // ── Footer render ────────────────────────────────────────────────────────────────
 
@@ -35,20 +35,6 @@ export interface FooterInput {
 	spin: number;
 	/** 会话统计的惰性读取（入口里带缓存）；在 try 内调用，与今天一致。 */
 	sess: () => SessStats | null;
-}
-
-function tpsView(cfg: Config, tps: Tps, now: number): TpsView | null {
-	if (!cfg.tps.enabled) return null;
-	const s = tps.stats(now);
-	return {
-		streaming: tps.streaming,
-		live: tps.live(now),
-		spark: tps.spark,
-		avg: s.avg,
-		mu: s.mu,
-		p95: s.p95,
-		peak: tps.peak,
-	};
 }
 
 export function footerLines(width: number, d: FooterInput, now: number): string[] {
@@ -79,7 +65,12 @@ export function footerLines(width: number, d: FooterInput, now: number): string[
 				below(row2(d.tools, d.cfg, d.host.theme, now), " · "),
 				below(
 					row3(
-						{ run: d.run, cacheHit: sessNow?.cacheHit ?? null, sess: sessNow, tps: tpsView(d.cfg, d.tps, now) },
+						{
+							run: d.run,
+							cacheHit: sessNow?.cacheHit ?? null,
+							sess: sessNow,
+							tps: d.cfg.tps.enabled ? d.tps.view(now) : null,
+						},
 						d.cfg,
 						d.host.theme,
 						now,

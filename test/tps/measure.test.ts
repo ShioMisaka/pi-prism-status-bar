@@ -22,7 +22,7 @@ test("Tps.live: null before the first delta and for the first 300ms, then chars/
 	assert.equal(t.live(7000), null);
 });
 
-test("Tps.end: real output wins, char estimate is the fallback, tiny/empty streams are skipped, buffers and peak update", () => {
+test("Tps.end: real output wins, char estimate is the fallback, tiny/empty streams are skipped, buffers update", () => {
 	const t = new Tps(3);
 	t.start();
 	t.delta(400, 1000);
@@ -39,38 +39,32 @@ test("Tps.end: real output wins, char estimate is the fallback, tiny/empty strea
 	t.delta(0, 7000);
 	assert.equal(t.end(0, 8000), undefined);
 	assert.deepEqual(t.spark, [120, 100]);
-	assert.equal(t.peak, 120);
 	assert.equal(t.all.length, 2);
 	assert.equal(t.live(9000), null);
 });
 
 test("Tps: buffers are capped", () => {
-	const t = new Tps(5, 60, 500);
+	const t = new Tps(5, 500);
 	for (let i = 0; i < 600; i++) {
 		t.start();
 		t.delta(400, i * 10_000);
 		t.end(100, i * 10_000 + 1000);
 	}
 	assert.equal(t.all.length, 500);
-	assert.equal(t.win.length, 60);
 	assert.equal(t.spark.length, 5);
-	assert.equal(t.peak, 100);
 	// Caps keep the NEWEST values: one distinctive final sample lands at the end of every buffer.
 	t.start();
 	t.delta(400, 6_000_000);
 	t.end(200, 6_001_000);
 	assert.deepEqual(t.spark, [100, 100, 100, 100, 200]);
 	assert.equal(t.all.at(-1), 200);
-	assert.equal(t.win.at(-1)!.v, 200);
 });
 
-test("Tps.stats: avg over the last 60s, all-time mean, p95 by sorted index; empty → zeros", () => {
+test("Tps.stats: all-time mean and p95 by sorted index; empty → zeros", () => {
 	const t = new Tps(5);
-	const now = 1_000_000;
-	t.win.push({ v: 10, t: now - 120_000 }, { v: 20, t: now - 1000 }, { v: 30, t: now - 500 });
 	for (const v of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) t.all.push(v);
-	assert.deepEqual(t.stats(now), { avg: 25, mu: 5.5, p95: 10 });
-	assert.deepEqual(new Tps(5).stats(0), { avg: 0, mu: 0, p95: 0 });
+	assert.deepEqual(t.stats(), { mu: 5.5, p95: 10 });
+	assert.deepEqual(new Tps(5).stats(), { mu: 0, p95: 0 });
 });
 
 test("Tps.stats: order statistics are cached between renders and refresh on the next recorded sample", () => {
@@ -78,16 +72,16 @@ test("Tps.stats: order statistics are cached between renders and refresh on the 
 	t.start();
 	t.delta(400, 1000);
 	t.end(100, 2000);
-	assert.deepEqual(t.stats(3000), { avg: 100, mu: 100, p95: 100 });
+	assert.deepEqual(t.stats(), { mu: 100, p95: 100 });
 	// A write that bypasses `end()` is invisible until the next sample re-dates the cache — even at the buffer cap.
 	t.all.push(300);
-	assert.equal(t.stats(3000).mu, 100);
+	assert.equal(t.stats().mu, 100);
 	t.start();
 	t.delta(400, 3000);
 	t.end(300, 4000);
-	assert.deepEqual(t.stats(5000), { avg: 200, mu: 700 / 3, p95: 300 });
+	assert.deepEqual(t.stats(), { mu: 700 / 3, p95: 300 });
 	t.reset();
-	assert.deepEqual(t.stats(6000), { avg: 0, mu: 0, p95: 0 });
+	assert.deepEqual(t.stats(), { mu: 0, p95: 0 });
 });
 
 test("Tps.reset clears everything", () => {
@@ -96,23 +90,18 @@ test("Tps.reset clears everything", () => {
 	t.delta(400, 1000);
 	t.end(100, 2000);
 	t.reset();
-	assert.deepEqual(
-		[t.win.length, t.all.length, t.spark.length, t.peak, t.streaming, t.live(3000)],
-		[0, 0, 0, 0, false, null],
-	);
+	assert.deepEqual([t.all.length, t.spark.length, t.streaming, t.live(3000)], [0, 0, false, null]);
 });
 
-test("Tps.restart: a fresh sampler with empty history that keeps measuring the message in flight", () => {
-	const t = new Tps(12);
+test("Tps.view: a per-render snapshot — live while streaming, the history by reference, stats from all samples", () => {
+	const t = new Tps();
+	assert.equal(t.historyLen, 24);
+	assert.equal(new Tps(2).historyLen, 2);
 	t.start();
 	t.delta(400, 1000);
-	t.win.push({ v: 1, t: 0 });
-	const next = t.restart(8);
-	assert.equal(next.sparkLen, 8);
-	assert.equal(next.all.length, 0);
-	assert.equal(next.win.length, 0);
-	assert.equal(next.streaming, true);
-	assert.equal(next.live(2000), 100, "the live gauge carries over: 400 chars ≈ 100 tokens in 1 s");
-	assert.equal(next.end(100, 2000), 100, "and the message still lands its sample");
-	assert.equal(t.streaming, true, "the old sampler is left untouched");
+	assert.deepEqual(t.view(2000), { streaming: true, live: 100, spark: [], mu: 0, p95: 0 });
+	t.end(100, 2000);
+	const v = t.view(3000);
+	assert.deepEqual(v, { streaming: false, live: null, spark: [100], mu: 100, p95: 100 });
+	assert.equal(v.spark, t.spark, "the view hands out the sampler's own buffer, not a copy");
 });

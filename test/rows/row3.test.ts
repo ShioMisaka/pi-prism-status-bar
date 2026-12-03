@@ -17,7 +17,7 @@ const sess3: SessStats = {
 	tokens: 3_900_000,
 	cacheHit: 98,
 };
-const tps3: TpsView = { streaming: false, live: null, spark: [40, 42, 45], avg: 96, mu: 94, p95: 115, peak: 96 };
+const tps3: TpsView = { streaming: false, live: null, spark: [40, 42, 45], mu: 94, p95: 115 };
 
 test("row3: full render and the spec's drop order", () => {
 	const r = row3({ run: run3, cacheHit: 98, sess: sess3, tps: tps3 }, DEFAULTS, T, 1_000_000, 0);
@@ -28,21 +28,21 @@ test("row3: full render and the spec's drop order", () => {
 	const SPARK = "·········▁▄█";
 	assert.equal(
 		at(w3(head, cache, turns, up, toolCount, tok, tps)),
-		`${HEAD} · cache 98% · turns 13 · ${UP} 2h 32m · ${TOOLS} 84 · ${TOK} 3.9M · ${SPARK} 96 tps · μ 94 · p95 115`,
+		`${HEAD} · cache 98% · turns 13 · ${UP} 2h 32m · ${TOOLS} 84 · ${TOK} 3.9M · ${SPARK} 45 tps · μ 94 · p95 115`,
 	);
 	assert.equal(
 		at(w3(head, cache, turns, up, toolCount, tps)),
-		`${HEAD} · cache 98% · turns 13 · ${UP} 2h 32m · ${TOOLS} 84 · ${SPARK} 96 tps · μ 94 · p95 115`,
+		`${HEAD} · cache 98% · turns 13 · ${UP} 2h 32m · ${TOOLS} 84 · ${SPARK} 45 tps · μ 94 · p95 115`,
 	);
 	assert.equal(
 		at(w3(head, cache, turns, up, tps)),
-		`${HEAD} · cache 98% · turns 13 · ${UP} 2h 32m · ${SPARK} 96 tps · μ 94 · p95 115`,
+		`${HEAD} · cache 98% · turns 13 · ${UP} 2h 32m · ${SPARK} 45 tps · μ 94 · p95 115`,
 	);
-	assert.equal(at(w3(head, cache, turns, tps)), `${HEAD} · cache 98% · turns 13 · ${SPARK} 96 tps · μ 94 · p95 115`);
-	assert.equal(at(w3(head, cache, tps)), `${HEAD} · cache 98% · ${SPARK} 96 tps · μ 94 · p95 115`);
-	assert.equal(at(w3(head, cache, tpsMid)), `${HEAD} · cache 98% · 96 tps · μ 94 · p95 115`);
-	assert.equal(at(w3(head, tpsMid)), `${HEAD} · 96 tps · μ 94 · p95 115`);
-	assert.equal(at(w3(head, tpsMid) - 1), `${HEAD} · 96 tps`);
+	assert.equal(at(w3(head, cache, turns, tps)), `${HEAD} · cache 98% · turns 13 · ${SPARK} 45 tps · μ 94 · p95 115`);
+	assert.equal(at(w3(head, cache, tps)), `${HEAD} · cache 98% · ${SPARK} 45 tps · μ 94 · p95 115`);
+	assert.equal(at(w3(head, cache, tpsMid)), `${HEAD} · cache 98% · 45 tps · μ 94 · p95 115`);
+	assert.equal(at(w3(head, tpsMid)), `${HEAD} · 45 tps · μ 94 · p95 115`);
+	assert.equal(at(w3(head, tpsMid) - 1), `${HEAD} · 45 tps`);
 	assert.equal(at(w3(head)), HEAD);
 	assert.ok(at(w3(head) - 1).endsWith("…"));
 });
@@ -57,7 +57,7 @@ test("row3: idle shows only the row icon; live tps shows spinner + gauge; tps nu
 			run: { ...newRun(), status: "running", startMs: 0 },
 			cacheHit: null,
 			sess: null,
-			tps: { streaming: true, live: 20, spark: [], avg: 0, mu: 0, p95: 0, peak: 0 },
+			tps: { streaming: true, live: 20, spark: [], mu: 0, p95: 0 },
 		},
 		DEFAULTS,
 		T,
@@ -71,7 +71,7 @@ test("row3: idle shows only the row icon; live tps shows spinner + gauge; tps nu
 			run: newRun(),
 			cacheHit: null,
 			sess: null,
-			tps: { streaming: false, live: null, spark: [], avg: 0, mu: 0, p95: 0, peak: 0 },
+			tps: { streaming: false, live: null, spark: [], mu: 0, p95: 0 },
 		},
 		DEFAULTS,
 		T,
@@ -89,13 +89,13 @@ test("row3: idle shows only the row icon; live tps shows spinner + gauge; tps nu
 	assert.equal(plain(fit(ascii, 999, " · ")), "✓ 3m 24s · cache 98% · turns 1 · up 0.0s · tools 84 · tok 3.9M");
 });
 
-test("row3: TTFT shows the spinner over an empty gauge with `--`; a drained 60 s window drops the avg number; cancelled → ✗", () => {
+test("row3: TTFT shows the spinner over an empty gauge with `--`; cancelled → ✗", () => {
 	const ttft = row3(
 		{
 			run: { ...newRun(), status: "running" },
 			cacheHit: null,
 			sess: null,
-			tps: { streaming: true, live: null, spark: [], avg: 0, mu: 0, p95: 0, peak: 0 },
+			tps: { streaming: true, live: null, spark: [], mu: 0, p95: 0 },
 		},
 		DEFAULTS,
 		T,
@@ -104,21 +104,6 @@ test("row3: TTFT shows the spinner over an empty gauge with `--`; a drained 60 s
 	);
 	assert.equal(plain(ttft[1]!.text), "⠸ ▕···········▏ -- tps");
 	assert.equal(plain(ttft[1]!.fallback!()!.text), "⠸ -- tps");
-	const drained = row3(
-		{
-			run: newRun(),
-			cacheHit: null,
-			sess: null,
-			tps: { streaming: false, live: null, spark: [40, 42], avg: 0, mu: 94, p95: 115, peak: 96 },
-		},
-		DEFAULTS,
-		T,
-		0,
-		0,
-	);
-	assert.equal(plain(drained[1]!.text), "··········▁█ μ 94 · p95 115");
-	assert.equal(plain(drained[1]!.fallback!()!.text), "μ 94 · p95 115");
-	assert.equal(drained[1]!.fallback!()!.fallback, undefined);
 	assert.deepEqual(
 		row3(
 			{ run: { ...newRun(), status: "cancelled", endMs: 1500 }, cacheHit: null, sess: null, tps: null },

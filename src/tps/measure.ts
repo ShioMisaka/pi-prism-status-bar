@@ -1,15 +1,13 @@
 // ── TPS sampler ──────────────────────────────────────────────────────────────
 
-/** Everything row 3 needs from the sampler for one render. */
+/** Everything a display needs from the sampler for one render. */
 export interface TpsView {
 	/** A message is streaming (spinner shown; `--` until the first delta arrives). */
 	streaming: boolean;
 	live: number | null;
 	spark: readonly number[];
-	avg: number;
 	mu: number;
 	p95: number;
-	peak: number;
 }
 
 export function tokEst(chars: number): number {
@@ -17,20 +15,17 @@ export function tokEst(chars: number): number {
 }
 
 export interface TpsStats {
-	avg: number;
 	mu: number;
 	p95: number;
 }
 
 /**
  * Measures generation speed per assistant message, from the first delta (TTFT excluded).
- * `win` feeds the 60s rolling average, `all` the session mean and p95, `spark` the sparkline.
+ * `all` feeds the session mean and p95, `spark` the sparkline.
  */
 export class Tps {
-	readonly win: { v: number; t: number }[] = [];
 	readonly all: number[] = [];
 	readonly spark: number[] = [];
-	peak = 0;
 	streaming = false;
 	private firstMs = 0;
 	private chars = 0;
@@ -40,21 +35,17 @@ export class Tps {
 	private sortedAt = -1;
 
 	// Explicit fields, not parameter properties: `erasableSyntaxOnly` (and Node's type stripping) reject them.
-	readonly sparkLen: number;
-	readonly winLen: number;
+	readonly historyLen: number;
 	readonly allLen: number;
 
-	constructor(sparkLen: number, winLen = 60, allLen = 500) {
-		this.sparkLen = sparkLen;
-		this.winLen = winLen;
+	constructor(historyLen = 24, allLen = 500) {
+		this.historyLen = historyLen;
 		this.allLen = allLen;
 	}
 
 	reset(): void {
-		this.win.length = 0;
 		this.all.length = 0;
 		this.spark.length = 0;
-		this.peak = 0;
 		this.streaming = false;
 		this.firstMs = 0;
 		this.chars = 0;
@@ -72,18 +63,6 @@ export class Tps {
 	/** Streaming stopped without a completed message (Esc / error): nothing is recorded for it. */
 	abort(): void {
 		this.streaming = false;
-	}
-
-	/**
-	 * A fresh sampler for `sparkLen` — history empty — that keeps measuring the message now streaming, so a
-	 * settings reload mid-message loses neither the live gauge nor the sample.
-	 */
-	restart(sparkLen: number): Tps {
-		const next = new Tps(sparkLen, this.winLen, this.allLen);
-		next.streaming = this.streaming;
-		next.firstMs = this.firstMs;
-		next.chars = this.chars;
-		return next;
 	}
 
 	delta(chars: number, now: number): void {
@@ -107,27 +86,22 @@ export class Tps {
 		const elapsed = (now - this.firstMs) / 1000;
 		if (elapsed < 0.1 || tokens === 0) return undefined;
 		const v = tokens / elapsed;
-		this.win.push({ v, t: now });
-		if (this.win.length > this.winLen) this.win.shift();
 		this.all.push(v);
 		if (this.all.length > this.allLen) this.all.shift();
 		this.spark.push(v);
-		if (this.spark.length > this.sparkLen) this.spark.shift();
-		if (v > this.peak) this.peak = v;
+		if (this.spark.length > this.historyLen) this.spark.shift();
 		this.recorded++;
 		return v;
 	}
 
-	/** `avg` over the 60 s window, `mu` and `p95` (nearest-rank) over all samples; zeros when empty. */
-	stats(now: number): TpsStats {
-		let sum = 0;
-		let n = 0;
-		for (const s of this.win) {
-			if (s.t >= now - 60_000) {
-				sum += s.v;
-				n++;
-			}
-		}
+	/** Everything a display needs for one render: the live rate while streaming, the history, the session statistics. */
+	view(now: number): TpsView {
+		const s = this.stats();
+		return { streaming: this.streaming, live: this.live(now), spark: this.spark, mu: s.mu, p95: s.p95 };
+	}
+
+	/** `mu` and `p95` (nearest-rank) over all samples; zeros when empty. */
+	stats(): TpsStats {
 		// The footer renders every frame; the order statistics only change when a sample is recorded.
 		if (this.sortedAt !== this.recorded) {
 			this.sorted = [...this.all].sort((a, b) => a - b);
@@ -135,6 +109,6 @@ export class Tps {
 		}
 		const mu = this.sorted.length === 0 ? 0 : this.sorted.reduce((a, b) => a + b, 0) / this.sorted.length;
 		const p95 = this.sorted.length === 0 ? 0 : this.sorted[Math.ceil(this.sorted.length * 0.95) - 1]!;
-		return { avg: n === 0 ? 0 : sum / n, mu, p95 };
+		return { mu, p95 };
 	}
 }

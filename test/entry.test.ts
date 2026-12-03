@@ -348,7 +348,7 @@ test("wiring: a read in flight across /prism off → on lands nowhere; the new f
 	assert.ok(plain(h.rows()[0]!).endsWith(`${GIT} main (+1) ${ARROW}`));
 });
 
-test("wiring: /prism reload mid-stream keeps the spinner timer, and the streaming message still lands a sample", async (t: TestContext) => {
+test("wiring: /prism reload mid-stream keeps the spinner timer, and the sampler keeps its history", async (t: TestContext) => {
 	t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
 	const h = harness();
 	h.fire("session_start");
@@ -362,6 +362,8 @@ test("wiring: /prism reload mid-stream keeps the spinner timer, and the streamin
 	);
 	t.mock.timers.tick(1000);
 	endMessage(h, 100);
+	assert.equal(rowWith(h.rows(), /μ/), `${LEAD}${RUN}  ◐ 2.0s · ···········▄ 100 tps · μ 100 · p95 100`);
+	await h.prism()("reload", h.ctx);
 	assert.equal(rowWith(h.rows(), /μ/), `${LEAD}${RUN}  ◐ 2.0s · ···········▄ 100 tps · μ 100 · p95 100`);
 });
 
@@ -446,5 +448,5 @@ test("wiring: bare /prism opens the info card as an overlay, with the speed line
 	endMessage(h, 100);
 	await h.prism()("", h.ctx);
 	const second = h.customCalls[1]!.component as PrismCard;
-	assert.ok(second.render(80).map(plain)[20]!.startsWith("│ now     avg 100 · μ 100 · p95 100"));
+	assert.ok(second.render(80).map(plain)[20]!.startsWith("│ now     last 100 · μ 100 · p95 100"));
 });
