@@ -3,9 +3,9 @@
 A three-row status bar for the [pi](https://pi.dev) coding agent: identity, this run's tools, and runtime stats — with a self-measured **tokens-per-second meter colored across ten speed tiers**.
 
 ```text
-   GLM-5.4(max)  󰆼 █░░░░░░░░░ 13.8%  󰉋 .pi   main 
+   GLM-5.4(max)  󰆼 █░░░░░░░░░ 13.8%  󰉋 .pi   main                                                 ⣿ ·········▁▄█  96 tps · μ  94 · p95 115
  󱁤  ✓ bash ×16 · ✓ web-search-prime_web_search_prime ×1 · ✗ bash ×1 · ◐ read 3.0s
- 󰐰  ✓ 3m 24s · cache 98% · turns 13 · 󰥔 2h 32m · 󱁤 84 · 󰒠 3.9M ·  ⣿ ·········▁▄█  96 tps · μ  94 · p95 115
+ 󰐰  ✓ 3m 24s · cache 98% · turns 13 · 󰥔 2h 32m · 󱁤 84 · 󰒠 3.9M
 ```
 
 Colors, block backgrounds and most icons do not show here; the icon names are listed below. While a reply streams the sparkline stays and only its last cell is live: `⠏ ▂▁▂▆▃▄█▆█  61 tps · μ  55 · p95  61` (`-- tps` until the first delta arrives).
@@ -22,15 +22,15 @@ Requires pi ≥ 1.7 (verified on 1.7.0) and a [Nerd Font](https://www.nerdfonts.
 
 | Row | Contents |
 | --- | --- |
-| 1 Identity | model, thinking level (a bold rainbow on the model's highest level, otherwise the theme color; hidden on models without reasoning), context bar + % (accent → warning → error at `warn` / `danger`), working directory, git branch and — while the tree is dirty — its status `(+8 -8·?1)`: lines added in green and lines deleted in red against HEAD (staged and unstaged together), untracked entries in yellow; zero and unknown counts are left out |
+| 1 Identity | model, thinking level (a bold rainbow on the model's highest level, otherwise the theme color; hidden on models without reasoning), context bar + % (accent → warning → error at `warn` / `danger`), working directory, git branch and — while the tree is dirty — its status `(+8 -8·?1)`: lines added in green and lines deleted in red against HEAD (staged and unstaged together), untracked entries in yellow; zero and unknown counts are left out; the tps meter, anchored at the row's right edge |
 | 2 Tools | this run's tool calls grouped by name and outcome (`✓` / `✗` / `◐` with elapsed); finished groups fold into `+N` beyond `maxGroups`, running tools are always listed; a tool cut short by Esc is not counted as a failure |
-| 3 Runtime | run status and elapsed, last-turn cache hit rate, LLM turns, session duration, session tool calls, session tokens, tps |
+| 3 Runtime | run status and elapsed, last-turn cache hit rate, LLM turns, session duration, session tool calls, session tokens |
 
-Row 1 is drawn as blocks joined by powerline separators. The context, directory and branch blocks are tinted with the color of what they show — the tints come from the theme, so they follow light and dark themes and change with the context threshold — while the model block sits on a fixed slate (`#283447`; `#d0d8e5` under light themes) so it anchors the row. Rows 2 and 3 start one cell in, so every row's icon lines up with the model's. Set `"style": "plain"` for text only, flush left.
+Row 1 is drawn as blocks joined by powerline separators. The context, directory and branch blocks are tinted with the color of what they show — the tints come from the theme, so they follow light and dark themes and change with the context threshold — while the model block sits on a fixed slate (`#283447`; `#d0d8e5` under light themes) so it anchors the row. Rows 2 and 3 start one cell in, so every row's icon lines up with the model's. Set `"style": "plain"` for text only — the segments flush left, the tps meter still flush right.
 
 The working-tree status is read in the background — `git diff --numstat HEAD` and `git ls-files --others`, never on the render path — when the footer installs, after every tool call and run, on a branch switch, and every 5 s while idle, so edits made outside pi show up too. An untracked directory counts as one entry, like `git status`; a repository without commits shows untracked entries only. A `git` call that fails or is killed (after 30 s) reads as unknown — that count is left out, never shown as zero. Submodule pointer changes are not line changes and are not shown.
 
-On narrow terminals each row drops its least important segments first — the status goes before the branch name does — and nothing ever wraps.
+On narrow terminals each row drops its least important segments first — the status goes before the branch name does — and nothing ever wraps. On row 1 the tps meter shortens first — its statistics, then its sparkline — and the context bar gives way before the meter's last form does; the model block is the only thing that outlasts it.
 
 ## Icons
 
@@ -105,7 +105,7 @@ Settings live under `piPrism` in `~/.pi/agent/settings.json` (or a project `.pi/
 
 Per assistant message, from the **first streamed delta** (so time-to-first-token does not count), text, thinking and tool-call deltas are counted as `chars / 4` tokens while streaming, and the provider's `usage.output` replaces the estimate when the message ends. Messages shorter than 0.1 s are not sampled. A message that ends aborted (Esc) or in error is not sampled either — its token count would be a `chars / 4` guess, not the provider's — and the number falls back to the previous completed sample. The number is the latest message's tps, live while it streams and frozen at its final value once it ends; `μ` and `p95` are session-wide.
 
-The tps segment is a block tinted from the theme like row 1's, following the speed tier of the latest completed message — the accent color until the session's first message completes, constant while a message streams; text only under `"plain"` or `ascii` icons. Numbers inside the block are right-aligned to three cells, so the width holds from stream start to end and when a digit carries (only ≥ 1000 tps widens it naturally, plus the rounding corner where 9.95–10 tps prints `10.0`). While streaming the sparkline shows N−1 completed samples plus one live cell against the completed samples' min–max; at `sparkline: 1` there is no history cell and the single bar is `▄` once a delta arrives (a dim `▁` before it).
+The tps segment is a block tinted from the theme like row 1's, following the speed tier of the latest completed message — the accent color until the session's first message completes, constant while a message streams; text only under `"plain"` or `ascii` icons. It sits at the right edge of row 1, with the identity blocks at the left and the gap between them taking the rest of the width. Numbers inside the block are right-aligned to three cells, so the width holds from stream start to end and when a digit carries (only ≥ 1000 tps widens it naturally, plus the rounding corner where 9.95–10 tps prints `10.0`). While streaming the sparkline shows N−1 completed samples plus one live cell against the completed samples' min–max; at `sparkline: 1` there is no history cell and the single bar is `▄` once a delta arrives (a dim `▁` before it).
 
 ## Develop
 
@@ -114,7 +114,7 @@ npm run check   # type-check
 npm test        # unit + wiring tests
 ```
 
-`src/tps/` is the tps module behind row 3, reusable outside the footer: the `Tps` sampler → `view()` → `tpsMeter(view, opts, theme, spin)`; `src/tps/index.ts` is its public API. `TpsMeterOptions`:
+`src/tps/` is the tps module behind row 1's tps meter, reusable outside the footer: the `Tps` sampler → `view()` → `tpsMeter(view, opts, theme, spin)`; `src/tps/index.ts` is its public API. `TpsMeterOptions`:
 
 - `bars` — how many recent messages the sparkline shows (`0` = no bars)
 - `stats` — which of μ / p95 follow the number, in that order

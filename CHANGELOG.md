@@ -17,6 +17,7 @@
 - While a reply streams the sparkline stays and only its last cell is live (the horizontal gauge is gone).
 - The number next to the sparkline is the latest message's tps instead of a 60 s rolling average.
 - `/prism reload` keeps the tps history and the measurement in flight.
+- The tps meter sits at the right edge of row 1 — the identity blocks stay left and the gap between them takes the rest of the width — and row 3 no longer carries it. On narrow terminals the meter shortens first and its last form outlives the context bar.
 
 ### Removed
 
