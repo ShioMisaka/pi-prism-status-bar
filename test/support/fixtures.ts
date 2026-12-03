@@ -4,6 +4,7 @@ import { row1 } from "../../src/rows/row1.ts";
 import { fit, type Row, type Seg } from "../../src/segments.ts";
 import type { ThinkingLevel } from "../../src/thinking.ts";
 import { newToolState, type ToolState } from "../../src/tools.ts";
+import type { TpsView } from "../../src/tps/index.ts";
 import { plain, T } from "./theme.ts";
 
 export function toolFixture(): ToolState {
@@ -35,7 +36,13 @@ export const row1In = {
 export const w1 = (...s: Seg[]) => s.reduce((a, x) => a + x.w, 0) + (s.length - 1); // sep " "
 export const PLAIN: Config = { ...DEFAULTS, style: "plain" };
 type Identity = Parameters<typeof row1>[0];
-export const row1Row = (d: Identity = row1In, cfg: Config = PLAIN, theme: Theme = T): Row => row1(d, cfg, theme);
+export const row1Row = (
+	d: Identity = row1In,
+	cfg: Config = PLAIN,
+	theme: Theme = T,
+	tps: TpsView | null = null,
+	spin = 0,
+): Row & { right: readonly Seg[] } => row1(d, cfg, theme, tps, spin);
 export const row1Segs = (d: Identity = row1In, cfg: Config = PLAIN, theme: Theme = T): readonly Seg[] =>
 	row1Row(d, cfg, theme).segs;
 export const row1Text = (d: Identity = row1In, cfg: Config = PLAIN, theme: Theme = T): string => {

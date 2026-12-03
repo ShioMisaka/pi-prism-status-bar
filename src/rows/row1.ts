@@ -1,12 +1,13 @@
 import { basename } from "node:path";
 import type { Theme, ThemeAppearance, ThemeColor } from "@earendil-works/pi-coding-agent";
 import { type Color, parseColor } from "@earendil-works/pi-tui";
-import type { Config } from "../config.ts";
+import type { Config, TpsStatsSetting } from "../config.ts";
 import type { GitStatus } from "../git.ts";
-import { PRI, plain, type Row, type Seg, seg } from "../segments.ts";
+import { PRI, type Row, type Seg, seg } from "../segments.ts";
 import { bar, ICONS } from "../text.ts";
 import { type Brush, blockBrush, blockLift, type Piece, plainBrush, powerline, tokenColor, tonal } from "../theme.ts";
 import { rainbow, type ThinkingLevel } from "../thinking.ts";
+import { type TpsMeterOptions, type TpsMeterRender, type TpsStatKey, type TpsView, tpsMeter } from "../tps/index.ts";
 
 // ── Row 1: identity ──────────────────────────────────────────────────────────
 
@@ -68,12 +69,40 @@ function gitSeg(
 	return git.make(`${name}${text}`, PRI.branch, text ? { fallback: () => git.make(name, PRI.branch) } : {});
 }
 
+/** The meter's stat list per `piPrism.tps.stats` setting. */
+const STATS: Record<TpsStatsSetting, readonly TpsStatKey[]> = {
+	both: ["mu", "p95"],
+	mu: ["mu"],
+	p95: ["p95"],
+	none: [],
+};
+
+/** The tps meter as one Seg with the spec's fallback chain: full → compact (no stats) → minimal (head + rate), each level carrying the block's bg. */
+function tpsSeg(v: TpsView | null, cfg: Config, theme: Theme, spin: number): Seg | undefined {
+	if (!v) return undefined;
+	const base: TpsMeterOptions = {
+		bars: cfg.tps.sparkline,
+		stats: STATS[cfg.tps.stats],
+		head: true,
+		block: cfg.style === "blocks" && cfg.icons !== "ascii",
+		numWidth: 3,
+	};
+	const min = tpsMeter(v, { ...base, bars: 0, stats: [] }, theme, spin);
+	if (!min) return undefined;
+	const toSeg = (m: TpsMeterRender, pri: number, fallback?: () => Seg): Seg =>
+		seg(m.text, pri, { ...(m.bg ? { bg: m.bg } : {}), ...(fallback ? { fallback } : {}) });
+	const minSeg = toSeg(min, PRI.tpsMin);
+	const compSeg = toSeg(tpsMeter(v, { ...base, stats: [] }, theme, spin)!, PRI.tpsCompact, () => minSeg);
+	return toSeg(tpsMeter(v, base, theme, spin)!, PRI.tps, () => compSeg);
+}
+
 /**
  * Identity row: model (+thinking level), context bar, directory, git branch and its working-tree status.
  * `top` marks the model's highest thinking level. Under `style: "blocks"` each segment sits on a block — tinted
  * from its token, the identity block on its fixed slate — and powerline separators join them; the first block's
  * padding is the column the rows below lead with (`Row.lead`). `ascii` icons and themes without the surface
- * colour render plain.
+ * colour render plain. The tps block anchors at the row's right edge; the gap between the two groups absorbs
+ * the leftover width. `right` is always an array — `[]` when there is no meter.
  */
 export function row1(
 	d: {
@@ -88,7 +117,9 @@ export function row1(
 	},
 	cfg: Config,
 	theme: Theme,
-): Row {
+	tps: TpsView | null = null,
+	spin = 0,
+): Row & { right: readonly Seg[] } {
 	const icons = ICONS[cfg.icons];
 	const surface = cfg.style === "blocks" && cfg.icons !== "ascii" ? tokenColor(theme, "toolPendingBg") : undefined;
 	const lift = blockLift(theme.appearance);
@@ -120,11 +151,14 @@ export function row1(
 	segs.push(dirSeg(d.cwd, d.home, icons.dir, piece));
 	const git = gitSeg(d.branch, d.status, icons.git, piece);
 	if (git) segs.push(git);
-	if (!surface) return plain(segs, " ");
+	const t = tpsSeg(tps, cfg, theme, spin);
+	const right = t ? [t] : [];
+	if (!surface) return { segs, sep: " ", right };
 	return {
 		segs,
 		sep: (l, r) => (l.bg && r.bg ? powerline(theme, l.bg, r.bg) : " "),
 		tail: (last) => (last.bg ? powerline(theme, last.bg) : ""),
+		right,
 	};
 }
 

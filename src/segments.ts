@@ -21,7 +21,7 @@ export const PRI = {
 	head: 100,
 	tps: 46,
 	tpsCompact: 50, // tps: the stats are gone
-	tpsMin: 90, // tps: head + rate only
+	tpsMin: 95, // the last thing to go after the model block
 	cache: 50,
 	turns: 40,
 	sessAge: 30,
@@ -37,7 +37,7 @@ export interface Seg {
 	sticky?: boolean;
 	/** Theme token this segment is drawn in. Under `style: "blocks"` it also tints the block's background, unless the block has a fixed colour of its own (the identity block). */
 	tint?: ThemeColor;
-	/** The block's background; set by row 1's blocks and row 3's tps block, read when separators are drawn. */
+	/** The block's background; set by row 1's blocks and row 1's tps block, read when separators are drawn. */
 	bg?: Color;
 	fallback?: () => Seg | undefined;
 }

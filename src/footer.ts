@@ -6,7 +6,7 @@ import type { Config } from "./config.ts";
 import type { GitReader } from "./git.ts";
 import { row1 } from "./rows/row1.ts";
 import { row2 } from "./rows/row2.ts";
-import { row3, row3Sep } from "./rows/row3.ts";
+import { row3 } from "./rows/row3.ts";
 import type { RunState } from "./rows/state.ts";
 import { closed, type Join, type Row, renderRows, type Seg } from "./segments.ts";
 import type { SessStats } from "./session.ts";
@@ -56,6 +56,8 @@ export function footerLines(width: number, d: FooterInput, now: number): string[
 			},
 			d.cfg,
 			d.host.theme,
+			d.cfg.tps.enabled ? d.tps.view(now) : null,
+			d.spin,
 		);
 		// Under blocks, row 1's first cell is the model block's padding; the rows below start there too, so every icon sits in one column.
 		const below = (segs: Seg[], sep: Join): Row => ({ segs, sep, ...(identity.tail ? { lead: " " } : {}) });
@@ -64,19 +66,8 @@ export function footerLines(width: number, d: FooterInput, now: number): string[
 				identity,
 				below(row2(d.tools, d.cfg, d.host.theme, now), " · "),
 				below(
-					row3(
-						{
-							run: d.run,
-							cacheHit: sessNow?.cacheHit ?? null,
-							sess: sessNow,
-							tps: d.cfg.tps.enabled ? d.tps.view(now) : null,
-						},
-						d.cfg,
-						d.host.theme,
-						now,
-						d.spin,
-					),
-					row3Sep,
+					row3({ run: d.run, cacheHit: sessNow?.cacheHit ?? null, sess: sessNow }, d.cfg, d.host.theme, now),
+					" · ",
 				),
 			],
 			width,
